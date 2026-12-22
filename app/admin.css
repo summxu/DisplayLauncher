@@ -1,0 +1,226 @@
+.admin {
+  min-height: 100dvh;
+  background: #f1f5fa;
+  color: #142744;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.admin header {
+  display: flex;
+  gap: 4vw;
+  align-items: center;
+  background: #0b1e40;
+  color: #d1def0;
+  padding: 14px 5%;
+  flex-wrap: wrap;
+}
+.admin nav {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.admin nav a {
+  padding: 7px 12px;
+  border-radius: 8px;
+}
+.admin a[aria-current="true"] {
+  background: #1268d6;
+  color: white;
+}
+.admin article {
+  max-width: 1080px;
+  padding: 36px 24px;
+  margin: auto;
+}
+.admin h1 {
+  font-size: 26px;
+  flex: 1;
+}
+.admin h2 {
+  font-size: 19px;
+  margin: 18px 0 12px;
+}
+.admin section,
+.admin form,
+.stats a {
+  background: white;
+  padding: 24px;
+  border: 1px solid #dee5ef;
+  border-radius: 16px;
+  margin: 20px 0;
+}
+.admin fieldset {
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+.stats strong {
+  display: block;
+  font-size: 32px;
+  color: #1462c8;
+  margin-top: 6px;
+}
+.admin button,
+.admin .button {
+  background: #e8effa;
+  border-radius: 8px;
+  cursor: pointer;
+  padding: 9px 16px;
+  display: inline-block;
+  white-space: nowrap;
+  font-size: 14px;
+  color: #174486;
+  margin: 0;
+}
+.admin .primary {
+  color: white;
+  background: #095fd3;
+}
+.admin .remove,
+.admin [role="alert"] {
+  color: #bd2435;
+  background: #fff1ef;
+}
+.admin button:hover,
+.admin .button:hover {
+  filter: brightness(0.92);
+}
+.admin label {
+  display: block;
+  font-weight: 500;
+  margin: 18px 0 6px;
+}
+.admin input:not([type="checkbox"], [hidden]),
+.admin select,
+.admin textarea {
+  display: block;
+  padding: 10px;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid #cbd6e3;
+  border-radius: 8px;
+  background: white;
+  margin-top: 5px;
+}
+.admin input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #1268d6;
+  vertical-align: middle;
+  margin-right: 10px;
+}
+.admin .check {
+  margin-bottom: 18px;
+  white-space: nowrap;
+}
+.admin .row,
+.admin footer,
+.admin .upload {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.admin .row label {
+  flex: 1;
+}
+.admin .row input {
+  margin: 0;
+}
+.admin .row .check {
+  flex: 0;
+  align-self: end;
+}
+.admin .episode {
+  margin-bottom: 10px;
+}
+.admin .episode button {
+  padding: 8px;
+}
+.admin .entry {
+  padding: 14px 0;
+  border-bottom: 1px solid #e2e9f4;
+}
+.admin .entry:last-child {
+  border: 0;
+}
+.admin .entry b {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.admin .entry img {
+  width: 72px;
+  height: 50px;
+  border-radius: 6px;
+}
+.admin .upload {
+  margin: 20px 0;
+}
+.admin .upload img {
+  width: 126px;
+  height: 90px;
+  border-radius: 8px;
+}
+.admin footer {
+  justify-content: flex-end;
+  padding-top: 24px;
+}
+.admin p {
+  overflow-wrap: anywhere;
+  margin: 12px 0;
+  color: #455e81;
+}
+@media (max-width: 700px) {
+  .admin article {
+    padding: 20px 12px;
+  }
+  .admin form,
+  .admin section,
+  .stats a {
+    padding: 14px;
+    margin: 10px 0;
+  }
+  .admin nav,
+  .admin .row,
+  .admin .upload,
+  .stats {
+    gap: 6px;
+  }
+  .admin nav a {
+    padding: 5px 7px;
+    font-size: 13px;
+  }
+  .admin .row {
+    flex-wrap: wrap;
+  }
+  .admin .row input {
+    flex: 1;
+    min-width: 90px;
+  }
+  .admin .episode input[type="url"] {
+    flex-basis: 100%;
+    order: 3;
+  }
+  .admin .entry img {
+    width: 44px;
+    height: 44px;
+  }
+  .admin button,
+  .admin .button {
+    padding: 9px 10px;
+  }
+  .admin .row label {
+    flex-basis: 100%;
+  }
+  .admin .upload img {
+    width: 90px;
+  }
+  .stats a {
+    font-size: 13px;
+    padding: 10px;
+  }
+}
