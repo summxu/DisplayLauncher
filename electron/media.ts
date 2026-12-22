@@ -121,6 +121,10 @@ function attach() {
   )
   if (!media) return
   if (video !== media) {
+    if (!ready) {
+      playbackStart = undefined
+      resumeApplied = false
+    }
     video?.removeEventListener("pause", status)
     video?.removeEventListener("timeupdate", checkPlayback)
     video = media

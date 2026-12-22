@@ -1,0 +1,125 @@
+.dancer {
+  width: min(29vw, 49vh);
+  height: auto;
+  --beat: 1.12s;
+}
+.bounce,
+.shadow {
+  animation: bounce calc(var(--beat) / 2) ease-in-out infinite;
+}
+.shadow {
+  animation-name: shadow-pulse;
+}
+.groove,
+.nod,
+.wave,
+.step {
+  animation: groove var(--beat) ease-in-out infinite;
+}
+.nod {
+  animation-name: nod;
+  animation-delay: -0.1s;
+}
+.wave {
+  animation-name: wave;
+}
+.step {
+  animation-name: step;
+}
+.elbow {
+  animation: elbow calc(var(--beat) / 2) ease-in-out infinite alternate;
+}
+.bounce > g:nth-child(2) .step,
+.groove > g:nth-child(2) .wave,
+.groove > g:nth-child(2) .elbow {
+  animation-delay: calc(var(--beat) / -2);
+}
+.beats path {
+  animation: beats var(--beat) ease-out infinite;
+}
+.beats path:nth-child(even) {
+  animation-delay: calc(var(--beat) / -2);
+}
+@keyframes bounce {
+  0%,
+  100% {
+    transform: translateY(7px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+@keyframes shadow-pulse {
+  50% {
+    transform: scaleX(0.72);
+    opacity: 0.34;
+  }
+}
+@keyframes groove {
+  0%,
+  100% {
+    transform: rotate(-11deg);
+  }
+  50% {
+    transform: rotate(11deg);
+  }
+}
+@keyframes nod {
+  0%,
+  100% {
+    transform: rotate(15deg);
+  }
+  50% {
+    transform: rotate(-15deg);
+  }
+}
+@keyframes wave {
+  0%,
+  100% {
+    transform: rotate(-40deg);
+  }
+  45%,
+  60% {
+    transform: rotate(19deg);
+  }
+}
+@keyframes elbow {
+  from {
+    transform: rotate(-18deg);
+  }
+  to {
+    transform: rotate(14deg);
+  }
+}
+@keyframes step {
+  0%,
+  50%,
+  100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(38deg);
+  }
+  75% {
+    transform: rotate(-15deg);
+  }
+}
+@keyframes beats {
+  0% {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+  35%,
+  65% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-23px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dancer * {
+    animation: none;
+  }
+}

@@ -1,9 +1,17 @@
 import { contextBridge, ipcRenderer } from "electron"
-import type { Cast, Desktop, MediaState } from "../shared/model"
+import type { Cast, Desktop, LoginState, MediaState } from "../shared/model"
 
 const desktop: Desktop = {
   quit: () => ipcRenderer.send("quit"),
-  login: () => ipcRenderer.send("login"),
+  login(callback) {
+    const listener = (_: Electron.IpcRendererEvent, state: LoginState) => callback(state)
+    ipcRenderer.on("login-state", listener)
+    ipcRenderer.send("login")
+    return () => {
+      ipcRenderer.removeListener("login-state", listener)
+      ipcRenderer.send("cancel-login")
+    }
+  },
   account: () => ipcRenderer.invoke("account"),
   onCast(callback) {
     const listener = (_: Electron.IpcRendererEvent, item: Cast) => callback(item)

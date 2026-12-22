@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { QRCodeSVG } from "qrcode.react"
 import { useOutletContext } from "react-router"
 import {
   playbackSummary,
@@ -7,7 +8,7 @@ import {
   type Cast,
   type TV,
   type Game,
-  type Item,
+  type LoginState,
   type Progress,
 } from "../shared/model"
 import { Icon } from "./icons"
@@ -38,18 +39,84 @@ function Clock() {
   )
 }
 
-function Profile() {
+function LoginDialog({ close }: { close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const retry = useRef<HTMLButtonElement>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [state, setState] = useState<LoginState>()
+  useLayoutEffect(() => {
+    const modal = dialog.current!
+    modal.showModal()
+    return () => modal.close()
+  }, [])
+  useEffect(() => window.desktop?.login(setState), [attempt])
+  useEffect(() => {
+    if (state?.status === "success") close()
+    else retry.current?.focus()
+  }, [state, close])
+  const failed = state?.status === "expired" || state?.status === "error"
+  return (
+    <dialog
+      className="login-dialog"
+      ref={dialog}
+      aria-labelledby="login-title"
+      onCancel={close}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) close()
+      }}
+    >
+      <div>
+        <button className="dismiss" aria-label="关闭" onClick={close}>
+          ×
+        </button>
+        <h2 id="login-title">哔哩哔哩扫码登录</h2>
+        <div className="qr">
+          {state?.status === "waiting" ? (
+            <QRCodeSVG value={state.url} marginSize={4} level="M" title="登录二维码" />
+          ) : failed ? (
+            <button
+              ref={retry}
+              onClick={() => {
+                setState(undefined)
+                setAttempt(attempt + 1)
+              }}
+            >
+              刷新二维码
+            </button>
+          ) : state ? (
+            <span className="scanned">✓</span>
+          ) : (
+            <span className="qr-pending" />
+          )}
+        </div>
+        <p role="status">
+          {state?.status === "expired"
+            ? "二维码已过期"
+            : failed
+              ? "获取失败，请检查网络"
+              : state?.status === "scanned"
+                ? "已扫码，请在手机上确认"
+                : "使用哔哩哔哩客户端扫一扫"}
+        </p>
+      </div>
+    </dialog>
+  )
+}
+
+function Profile({ login, open }: { login: boolean; open: () => void }) {
   const [account, setAccount] = useState<Account | null>()
   useEffect(() => {
     const desktop = window.desktop
-    if (!desktop) return
+    if (!desktop || login) return
     let current = 0
     function refresh() {
       const request = ++current
       desktop
         ?.account()
         .then((value) => {
-          if (request === current) setAccount(value)
+          if (request !== current) return
+          if (value && document.activeElement?.matches(".login")) focusFirst()
+          setAccount(value)
         })
         .catch(() => {
           if (request === current) setAccount(undefined)
@@ -59,10 +126,11 @@ function Profile() {
     window.addEventListener("focus", refresh)
     const timer = setInterval(refresh, 60000)
     return () => {
+      current++
       clearInterval(timer)
       window.removeEventListener("focus", refresh)
     }
-  }, [])
+  }, [login])
   if (account)
     return (
       <img
@@ -77,7 +145,8 @@ function Profile() {
     <button
       className="login"
       data-key="login"
-      onClick={() => window.desktop?.login()}
+      aria-haspopup="dialog"
+      onClick={open}
       aria-label="登录哔哩哔哩"
     >
       <span>bilibili</span>去登录
@@ -85,8 +154,28 @@ function Profile() {
   )
 }
 
-function Card({ item, action, percent }: { item: Item; action: () => void; percent?: number | string }) {
+function Card({
+  item,
+  action,
+  progress,
+}: {
+  item: TV | Game
+  action: () => void
+  progress?: ReturnType<typeof playbackSummary>
+}) {
   const title = useRef<HTMLSpanElement>(null)
+  const [brokenCover, setBrokenCover] = useState("")
+  const show = "episodes" in item ? item : undefined
+  const cover = item.cover || show?.episodes[0]?.cover
+  const count = show?.episodes.length || 0
+  const duration = show?.episodes[0]?.duration || 0
+  const { percent, index = 0 } = progress || {}
+  const watched =
+    percent === 100
+      ? "已看完"
+      : percent !== undefined
+        ? (count > 1 ? "续播第 " + (index + 1) + " 集 · " : "已看 ") + percent + "%"
+        : ""
   useEffect(() => {
     const el = title.current!
     const observer = new ResizeObserver(() => {
@@ -98,19 +187,52 @@ function Card({ item, action, percent }: { item: Item; action: () => void; perce
     return () => observer.disconnect()
   }, [item.name])
   return (
-    <button className="card" data-key={item.id} onClick={action} aria-label={item.name}>
+    <button
+      className="card"
+      data-key={item.id}
+      onClick={action}
+      onMouseMove={(event) => {
+        if (event.movementX || event.movementY) event.currentTarget.focus({ preventScroll: true })
+      }}
+      aria-label={[item.name, watched].filter(Boolean).join("，")}
+    >
       <span className="art">
-        {item.cover ? (
-          <img src={item.cover} referrerPolicy="no-referrer" alt="" draggable={false} />
+        {cover && cover !== brokenCover ? (
+          <img
+            src={cover}
+            referrerPolicy="no-referrer"
+            alt=""
+            draggable={false}
+            onError={() => setBrokenCover(cover)}
+          />
         ) : (
-          <Icon name={"episodes" in item ? "tv" : "game"} />
+          <Icon name={show ? "tv" : "game"} />
+        )}
+        {percent !== undefined && (
+          <span className="watch-track">
+            <span style={{ width: (percent === "<1" ? 0.5 : percent) + "%" }} />
+          </span>
         )}
       </span>
       <span className="caption">
         <span ref={title} className="title">
           <span>{item.name}</span>
         </span>
-        {percent !== undefined && <span className="percent">{percent}%</span>}
+        {show ? (
+          <span className="details">
+            <Icon name={count > 1 ? "collection" : "play"} />
+            {count > 1
+              ? "共 " + count + " 集"
+              : duration
+                ? Math.ceil(duration / 60) + " 分钟"
+                : show.kind || "单集"}
+            {watched && <span className="percent">{watched}</span>}
+          </span>
+        ) : (
+          <span className="game-mark">
+            <Icon name="game" />
+          </span>
+        )}
       </span>
     </button>
   )
@@ -120,6 +242,7 @@ export default function Home() {
   const catalog = useOutletContext<Catalog>()
   const [tab, setTab] = useState(0)
   const [exiting, setExiting] = useState(false)
+  const [login, setLogin] = useState(false)
   const [playing, play] = useState<Playing>()
   const [message, notify] = useState("")
   const [launching, setLaunching] = useState(false)
@@ -136,6 +259,7 @@ export default function Home() {
     () =>
       window.desktop?.onCast((cast) => {
         setExiting(false)
+        setLogin(false)
         play({
           cast,
           index: 0,
@@ -175,9 +299,11 @@ export default function Home() {
 
   useInput((key) => {
     if (key === "Escape" || key === "Backspace") {
-      setExiting(!exiting)
+      if (login) setLogin(false)
+      else setExiting(!exiting)
       return true
     }
+    if (login) return false
     if (key === "F2") {
       window.location.href = "/admin"
       return true
@@ -287,15 +413,22 @@ export default function Home() {
         </nav>
         <aside>
           <Clock />
-          <Profile />
+          <Profile login={login} open={() => (window.desktop ? setLogin(true) : notify("请在大屏上登录"))} />
         </aside>
       </header>
       <div className="panel" key={icon}>
         {tab === 0 && shows.length > 0 ? (
           <div className="grid">
             {shows.map((show) => {
-              const { index, percent } = playbackSummary(show, history.get(show.id) || [])
-              return <Card key={show.id} item={show} percent={percent} action={() => play({ show, index })} />
+              const progress = playbackSummary(show, history.get(show.id) || [])
+              return (
+                <Card
+                  key={show.id}
+                  item={show}
+                  progress={progress}
+                  action={() => play({ show, index: progress.index })}
+                />
+              )
             })}
           </div>
         ) : tab === 1 && games.length > 0 ? (
@@ -327,6 +460,7 @@ export default function Home() {
         )}
       </div>
       {message && <p className="toast">{message}</p>}
+      {login && <LoginDialog close={() => setLogin(false)} />}
     </main>
   )
 }

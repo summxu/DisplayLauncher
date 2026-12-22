@@ -103,6 +103,68 @@
   border-radius: 50%;
   border: 0.12vw solid #ffffff8a;
 }
+.login-dialog {
+  padding: 0;
+  border: 1px solid #ffffff26;
+  border-radius: 1.6vw;
+  color: inherit;
+  background: linear-gradient(145deg, #1a3758, #0e1b32);
+  box-shadow: 0 2vw 6vw #0007;
+  text-align: center;
+}
+.login-dialog::backdrop {
+  background: #02091bcc;
+  backdrop-filter: blur(0.6vw);
+}
+.login-dialog > div {
+  padding: 2.4vw 4.2vw 2vw;
+}
+.login-dialog h2 {
+  font-size: 1.6vw;
+}
+.login-dialog p {
+  color: #cadaef;
+}
+.dismiss {
+  position: absolute;
+  top: 0.9vw;
+  right: 0.9vw;
+  width: 2.2vw;
+  border-radius: 50%;
+  font: 1.6vw/2.2vw sans-serif;
+  background: #ffffff12;
+}
+.qr {
+  display: grid;
+  place-items: center;
+  width: min(19vw, 44vh);
+  margin: 1.6vw auto 1.35vw;
+  aspect-ratio: 1;
+  border-radius: 1vw;
+  overflow: hidden;
+  background: #fff;
+}
+.qr svg {
+  width: 100%;
+  height: 100%;
+}
+.qr button {
+  background: #125bc1;
+  border-radius: 2vw;
+  padding: 0.65vw 1.4vw;
+}
+.scanned {
+  font-size: 5vw;
+  color: #0c976e;
+}
+.qr-pending {
+  width: 2.4vw;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 0.22vw solid #daeaff;
+  border-top-color: var(--accent);
+  animation: spin 0.9s linear infinite;
+}
 .panel {
   flex: 1;
   min-height: 0;
@@ -113,69 +175,135 @@
 }
 .grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 1.5vw 1.25vw;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.65vw 1.45vw;
 }
-.game .grid {
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+@media (max-aspect-ratio: 4/3) {
+  .grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (orientation: portrait) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .card {
-  display: block;
+  position: relative;
   min-width: 0;
   text-align: left;
-  border-radius: 0.7vw;
+  overflow: hidden;
+  border-radius: 1.1vw;
+  background: linear-gradient(120deg, #203c60, #122441);
+  box-shadow: 0 0.5vw 1.4vw #0003;
+  scroll-margin-block: 0.5vw;
 }
-.card:is(:focus, :hover) {
-  transform: scale(1.035);
-  z-index: 1;
+.card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px #ffffff20;
 }
 .screen .card:focus {
-  box-shadow: none;
+  transform: translateY(-0.2vw) scale(1.025);
+  z-index: 1;
+  box-shadow:
+    0 0 0 0.17vw var(--highlight),
+    0 0.55vw 1.8vw #03071688,
+    0 0 1.5vw color-mix(in srgb, var(--accent) 55%, transparent);
 }
 .art {
+  position: relative;
   display: grid;
   place-items: center;
   width: 100%;
   aspect-ratio: 16/9;
   overflow: hidden;
-  border-radius: 0.72vw;
-  background: linear-gradient(145deg, #ffffff22, #ffffff0b);
-  box-shadow:
-    inset 0 0 0 1px #ffffff16,
-    0 0.35vw 1.2vw #0002;
+  background:
+    radial-gradient(circle at 80% 0%, #ffffff21, transparent 50%),
+    linear-gradient(135deg, color-mix(in srgb, var(--accent) 58%, #0d1c33), #111c39);
 }
 .art svg {
-  font-size: 2.6vw;
-  opacity: 0.4;
+  font-size: 3.4vw;
+  opacity: 0.66;
 }
 .art img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  min-height: 0;
+  transition: transform 0.42s ease-out;
+}
+.card:focus img {
+  transform: scale(1.045);
+}
+.watch-track {
+  position: absolute;
+  inset: auto 0 0;
+  height: max(3px, 0.25vw);
+  background: #07121db3;
+}
+.watch-track span {
+  display: block;
+  height: 100%;
+  min-width: 0.25vw;
+  border-radius: 0 1vw 1vw 0;
+  background: linear-gradient(90deg, #348cff, #5cf1f4);
+  box-shadow: 0 0 0.55vw #52cfff77;
+}
+.caption {
+  display: block;
+  padding: 0.85vw 1.05vw 0.92vw;
+}
+.title {
+  display: block;
   min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 1.27vw;
+  font-weight: 600;
+  letter-spacing: 0.015em;
+}
+.details {
+  display: flex;
+  align-items: center;
+  gap: 0.36vw;
+  margin-top: 0.44vw;
+  font-size: 0.94vw;
+  font-variant-numeric: tabular-nums;
+  color: #b5c8e3;
+}
+.details svg {
+  width: 1.12em;
+  height: 1.12em;
+}
+.percent {
+  margin-left: auto;
+  color: #8de7ff;
 }
 .game .art {
   aspect-ratio: 2/3;
 }
-.card:is(:focus, :hover) .art {
-  box-shadow:
-    0 0 0 0.17vw var(--highlight),
-    0 0 0 0.28vw var(--accent),
-    0 0 1.45vw var(--accent);
-}
-.caption {
-  margin: 0.64vw 0.12vw 0;
+.game .caption {
+  position: absolute;
+  inset: auto 0 0;
+  background: linear-gradient(transparent, #0d0926d9 68%, #0d0926fa);
   display: flex;
-  gap: 0.55vw;
   align-items: center;
-  font-weight: 500;
+  gap: 0.75vw;
+  padding: 5vw 1.25vw 1.35vw;
 }
-.title {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.game .title {
+  font-size: 1.42vw;
+  text-shadow: 0 0.12vw 0.3vw #0009;
 }
-.card:is(:focus, :hover) .title span {
+.game-mark {
+  margin-left: auto;
+  color: var(--highlight);
+}
+.card:focus .title span {
   display: block;
   width: max-content;
   animation: slide var(--duration) linear infinite alternate;
@@ -189,12 +317,6 @@
   100% {
     transform: translateX(var(--distance));
   }
-}
-.percent {
-  margin-left: auto;
-  color: var(--highlight);
-  font-size: 1.02vw;
-  font-variant-numeric: tabular-nums;
 }
 .empty,
 .loading-message {
@@ -248,7 +370,7 @@
   justify-content: center;
 }
 .player.loading {
-  background: #061124;
+  background: radial-gradient(ellipse at 50% 48%, #1b305c, #0a1632 48%, #060c20);
 }
 .loading-message {
   font-size: 1.25vw;
@@ -256,13 +378,13 @@
   max-width: 75vw;
   text-align: center;
 }
-.spinner {
-  width: 2.6vw;
-  height: 2.6vw;
+.official {
+  position: absolute;
+  right: 3vw;
+  bottom: 3vw;
+  padding: 0.8vw;
   border-radius: 50%;
-  border: 0.24vw solid #233552;
-  border-top-color: var(--highlight);
-  animation: spin 0.9s linear infinite;
+  background: #ffffff18;
 }
 @keyframes spin {
   to {
@@ -288,7 +410,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.now-playing button,
 .timeline button:first-child {
   font-size: 1.48vw;
 }

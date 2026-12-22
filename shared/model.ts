@@ -27,6 +27,9 @@ export type Game = Item & {
 export type Cast = { id: string; url: string; name: string }
 export type CastHistory = Cast & { updated: number; position: number; duration: number }
 export type Account = { name: string; avatar: string }
+export type LoginState =
+  | { status: "waiting"; url: string }
+  | { status: "scanned" | "expired" | "error" | "success" }
 export type Progress = {
   id: string
   key: string
@@ -59,7 +62,7 @@ export type Playback = { id: string; key: string; cast?: Cast }
 export type Control = "toggle" | "seek" | "official" | "back"
 export type Desktop = {
   quit(): void
-  login(): void
+  login(callback: (state: LoginState) => void): () => void
   account(): Promise<Account | null>
   onCast(callback: (item: Cast) => void): () => void
   game(id: string): Promise<void>

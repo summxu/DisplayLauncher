@@ -1,19 +1,10 @@
-import {
-  app,
-  BaseWindow,
-  BrowserWindow,
-  dialog,
-  globalShortcut,
-  ipcMain,
-  session,
-  shell,
-  WebContentsView,
-} from "electron"
+import { app, BaseWindow, dialog, globalShortcut, ipcMain, session, shell, WebContentsView } from "electron"
 import { join, dirname } from "node:path"
 import { spawn } from "node:child_process"
 import { openLibrary } from "../server/database"
 import { serve } from "../server/http"
 import { parse, partition } from "./parse"
+import { login } from "./login"
 import {
   biliUrl,
   episodeKey,
@@ -191,9 +182,13 @@ async function start() {
       })
     })
     web.on("before-input-event", (e, input) => {
-      if (input.key === "Escape" && input.type === "keyDown") {
+      if ((input.key === "Escape" || input.key === "Backspace") && input.type === "keyDown") {
         e.preventDefault()
-        overlay()
+        if (!input.isAutoRepeat && active?.view === view) {
+          const wasVisible = ui.getVisible()
+          overlay()
+          if (wasVisible) screen.sendInputEvent({ type: "keyDown", keyCode: input.key })
+        }
       }
     })
     web.on("dom-ready", () => {
@@ -219,7 +214,6 @@ async function start() {
         })
     }
     web.loadURL(biliUrl(episode.url)).catch(() => problem("网页加载失败，请检查网络或返回重试"))
-    setTimeout(() => problem("播放器未就绪，请切换到官方页面检查登录及播放权限"), 15000)
   })
   ipcMain.on("media-state", (event, state: MediaState) => {
     if (event.sender === active?.view.webContents) updateMedia(state)
@@ -234,45 +228,24 @@ async function start() {
       web.focus()
     } else web.send("command", command, value)
   })
-  let loginWindow: BrowserWindow | undefined
+  let loginRequest: AbortController | undefined
+  function cancelLogin() {
+    loginRequest?.abort()
+    loginRequest = undefined
+  }
   ipcMain.on("login", (event) => {
-    if (event.sender !== screen) return
-    if (loginWindow) {
-      loginWindow.focus()
-      return
-    }
-    const login = new BrowserWindow({
-      parent: win,
-      modal: true,
-      width: 1040,
-      height: 760,
-      autoHideMenuBar: true,
-      webPreferences: { partition },
-    })
-    loginWindow = login
-    login.on("closed", () => {
-      loginWindow = undefined
-      if (!screen.isDestroyed()) screen.focus()
-    })
-    login.webContents.on("did-navigate", (_, url) => {
-      if (new URL(url).hostname !== "passport.bilibili.com") {
-        account()
-          .then((profile) => {
-            if (profile && !login.isDestroyed()) login.close()
-          })
-          .catch(() => {})
-      }
-    })
-    login.webContents.on("before-input-event", (_, input) => {
-      if (input.key === "Escape") login.close()
-    })
-    login.loadURL("https://passport.bilibili.com/login").catch(() => {
-      if (!login.isDestroyed()) {
-        login.close()
-        dialog.showErrorBox("登录失败", "无法打开哔哩哔哩登录页，请检查网络")
-      }
+    if (event.sender !== screen || event.senderFrame !== screen.mainFrame) return
+    cancelLogin()
+    loginRequest = new AbortController()
+    void login(session.fromPartition(partition), loginRequest.signal, (state) => {
+      if (!screen.isDestroyed()) screen.send("login-state", state)
     })
   })
+  ipcMain.on("cancel-login", (event) => {
+    if (event.sender === screen) cancelLogin()
+  })
+  screen.on("render-process-gone", cancelLogin)
+  screen.on("destroyed", cancelLogin)
   ipcMain.handle("game", async (event, id: string) => {
     if (event.sender !== screen) return
     const game = library.snapshot().games.find((g) => g.id === id && g.enabled)
@@ -309,6 +282,7 @@ async function start() {
   })
   screen.on("did-start-navigation", (_, url, inPlace) => {
     if (!inPlace && url.startsWith(origin)) {
+      cancelLogin()
       listening = false
       stop()
     }

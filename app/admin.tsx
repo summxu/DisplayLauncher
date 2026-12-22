@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type FormEvent } from "react"
+import { useEffect, useState, type ReactNode, type FormEvent } from "react"
 import { Link, useLocation, useNavigate, useOutletContext } from "react-router"
 import {
   mergeEpisodes,
@@ -459,6 +459,19 @@ export default function Admin() {
   const { pathname } = useLocation()
   const [, , segment = "", id] = pathname.split("/")
   const section = segment as Section
+  const navigate = useNavigate()
+  useEffect(() => {
+    function back(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
+      if (event.key !== "Escape" && event.key !== "Backspace") return
+      const target = event.target as HTMLElement
+      if (event.isComposing || target.isContentEditable || target.closest?.("input,textarea,select")) return
+      event.preventDefault()
+      if (!event.repeat) navigate(id ? "/admin/" + section : section ? "/admin" : "/")
+    }
+    window.addEventListener("keydown", back)
+    return () => window.removeEventListener("keydown", back)
+  }, [id, section, navigate])
   const { tv, games, casts, settings } = data
   const entries = section === "tv" ? tv : games
   async function remove(id: string) {
@@ -529,7 +542,6 @@ export default function Admin() {
   return (
     <main className="admin">
       <header>
-        <a href="/">‹ 返回大屏</a>
         <nav>
           {Object.entries(sections).map(([key, title]) => (
             <Link key={key} aria-current={section === key} to={"/admin/" + key}>

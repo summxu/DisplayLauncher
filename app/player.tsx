@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import type { TV, Cast, MediaState } from "../shared/model"
 import { Icon } from "./icons"
+import Dancer from "./dancer"
 import { focusFirst, focusItem, useInput } from "./input"
 
 function clock(seconds: number) {
@@ -28,6 +29,7 @@ export default function Player({ show, index, cast, play, close, autoplay }: Pro
   const [visible, setVisible] = useState(true)
   const [menu, setMenu] = useState(false)
   const [error, setError] = useState("")
+  const [slow, setSlow] = useState(false)
   const hide = useRef<ReturnType<typeof setTimeout>>(undefined)
   const episode = show.episodes[index]
   const desktop = window.desktop
@@ -43,10 +45,14 @@ export default function Player({ show, index, cast, play, close, autoplay }: Pro
       return
     }
     let opened = false
+    const slowTimer = setTimeout(() => setSlow(true), 30000)
     const detach = desktop.listen((status) => {
       if (!opened) return
       if (status.message) setError(status.message)
-      if (status.ready) setError("")
+      if (status.ready) {
+        clearTimeout(slowTimer)
+        setError("")
+      }
       if (status.ended) {
         if (autoplay && index + 1 < show.episodes.length) play(index + 1)
         else close()
@@ -59,6 +65,7 @@ export default function Player({ show, index, cast, play, close, autoplay }: Pro
       })
       .catch((err) => setError(String(err)))
     return () => {
+      clearTimeout(slowTimer)
       clearTimeout(hide.current)
       detach()
       desktop.control("back")
@@ -66,10 +73,10 @@ export default function Player({ show, index, cast, play, close, autoplay }: Pro
   }, [])
   useEffect(() => {
     if (menu && document.activeElement?.closest(".episodes")) return
-    if (menu || error) focusFirst()
+    if (menu || error || (slow && !state.ready)) focusFirst()
     else (document.activeElement as HTMLElement)?.blur()
     reveal()
-  }, [menu, error, state.ready])
+  }, [menu, error, state.ready, slow])
   useInput((key) => {
     reveal()
     if (key === "Escape" || key === "Backspace") {
@@ -86,7 +93,7 @@ export default function Player({ show, index, cast, play, close, autoplay }: Pro
             : button?.nextElementSibling) as HTMLElement | null,
         )
       } else return false
-    } else if (error) return false
+    } else if (error || (slow && !state.ready)) return false
     else if (!state.ready) return true
     else if (key === " " || key === "Enter") desktop?.control("toggle")
     else if (key === "ArrowLeft" || key === "ArrowRight")
@@ -105,31 +112,38 @@ export default function Player({ show, index, cast, play, close, autoplay }: Pro
       }}
     >
       {!state.ready && (
-        <div className="loading-message" role="status">
+        <div className="loading-message">
           {error ? (
             <>
-              <p>{error}</p>
+              <p role="alert">{error}</p>
               <div className="actions">
-                <button data-first={!menu || undefined} onClick={close}>
-                  返回
-                </button>
-                {desktop && <button onClick={() => desktop.control("official")}>官方页面</button>}
+                {desktop && (
+                  <button data-first={!menu || undefined} onClick={() => desktop.control("official")}>
+                    官方页面
+                  </button>
+                )}
               </div>
             </>
           ) : (
             <>
-              <span className="spinner" />
-              正在加载视频…
+              <Dancer />
+              {slow && (
+                <button
+                  className="official"
+                  aria-label="打开官方页面"
+                  title="打开官方页面"
+                  onClick={() => desktop?.control("official")}
+                >
+                  <Icon name="external" />
+                </button>
+              )}
             </>
           )}
         </div>
       )}
-      {(visible || menu || state.paused || !state.ready) && (
+      {(menu || (state.ready && (visible || state.paused))) && (
         <>
           <div className="now-playing">
-            <button aria-label="返回" onClick={close}>
-              <Icon name="back" />
-            </button>
             <strong>
               {name}
               {!cast && name !== episode.name && " · " + episode.name}

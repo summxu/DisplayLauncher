@@ -4,10 +4,12 @@ export const focusItem = (el?: HTMLElement | null) => {
   el?.focus({ preventScroll: true })
   el?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" })
 }
-const buttons = () =>
-  [...document.querySelectorAll<HTMLElement>(".screen button:not(:disabled),.screen input")].filter(
+const buttons = () => {
+  const scope = document.querySelector(".screen dialog[open]") || document.querySelector(".screen")
+  return [...(scope?.querySelectorAll<HTMLElement>("button:not(:disabled),input") || [])].filter(
     (el) => el.offsetWidth,
   )
+}
 export function focusFirst(key?: string) {
   const all = buttons()
   focusItem(

@@ -32,7 +32,13 @@ const shapes = {
   ),
   pause: <path d="M8 5v14M16 5v14" strokeWidth="4" />,
   play: <path fill="currentColor" stroke="none" d="M5 4q0-2 2-1l13 8q2 1 0 2L7 21q-2 1-2-1Z" />,
-  back: <path d="m11 5-7 7 7 7m-7-7h16" />,
+  collection: (
+    <>
+      <rect x="2" y="8" width="20" height="13" rx="3" />
+      <path d="M6 4h12M11 13l3 1.5-3 1.5Z" />
+    </>
+  ),
+  external: <path d="M14 3h7v7m0-7L10 14M9 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-4" />,
 }
 export type SymbolName = keyof typeof shapes
 export function Icon({ name }: { name: SymbolName }) {
