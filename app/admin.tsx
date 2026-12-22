@@ -9,6 +9,7 @@ import {
   type Settings,
   biliUrl,
   latestProgress,
+  liveStatuses,
   playbackSummary,
   tvStatuses,
   type TvStatus,
@@ -19,6 +20,7 @@ const sections = {
   "": "概览",
   tv: "电视资源",
   games: "游戏资源",
+  live: "直播资源",
   settings: "启动器设置",
 }
 type Section = keyof typeof sections
@@ -453,6 +455,78 @@ function TvResources({
     </>
   )
 }
+function LiveResources({ live, remove }: Pick<Catalog, "live"> & { remove: (id: string) => void }) {
+  const [url, setUrl] = useState("")
+  const [busy, setBusy] = useState("")
+  const [notice, setNotice] = useState("")
+  const [error, setError] = useState("")
+  async function submit(id?: string) {
+    setBusy(id || "add")
+    setNotice("")
+    setError("")
+    try {
+      if (id) {
+        await post("live/cast", { id })
+        setNotice("已发送到大屏")
+      } else {
+        const result = await post<{ id: string }>("live", { url })
+        setUrl("")
+        setNotice(live.some((room) => room.id === result.id) ? "直播间已更新" : "直播间已加入大屏")
+      }
+    } catch (err) {
+      setError(String(err))
+    } finally {
+      setBusy("")
+    }
+  }
+  return (
+    <>
+      <h1>直播资源</h1>
+      <form
+        className="quick-tv"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void submit()
+        }}
+      >
+        <div className="row">
+          <input
+            aria-label="B 站直播间链接"
+            placeholder="粘贴 B 站直播间链接或手机分享文字"
+            value={url}
+            disabled={!!busy}
+            onChange={(event) => setUrl(event.target.value)}
+          />
+          <button className="primary" disabled={!!busy || !url.trim()}>
+            {busy === "add" ? "解析中…" : "加入大屏"}
+          </button>
+        </div>
+        {notice && <p role="status">{notice}</p>}
+        {error && <p role="alert">{error}</p>}
+      </form>
+      <section>
+        {!live.length && <p>暂无直播资源</p>}
+        {live.map((room) => (
+          <div key={room.id} className="row entry live-entry">
+            {room.cover && <img src={room.cover} referrerPolicy="no-referrer" alt="" />}
+            <div className="resource-name">
+              <b>{room.name}</b>
+              <small>{room.id} · {room.title}</small>
+            </div>
+            <span className={"live-status " + room.status}>{liveStatuses[room.status]}</span>
+            <button disabled={!!busy || room.status === "offline"} onClick={() => submit(room.id)}>
+              投放
+            </button>
+            <button className="remove" disabled={!!busy} onClick={() => remove(room.id)}>
+              删除
+            </button>
+          </div>
+        ))}
+      </section>
+    </>
+  )
+}
+
 function Preferences({ initial }: { initial: Settings }) {
   const [settings, set] = useState(initial)
   const [status, report] = useState("")
@@ -522,12 +596,13 @@ export default function Admin() {
   }
   function content() {
     if (section === "settings") return <Preferences initial={settings} />
+    if (section === "live") return <LiveResources live={data.live} remove={remove} />
     if (!section || !(section in sections))
       return (
         <>
           <h1>资源概览</h1>
           <div className="stats">
-            {(["tv", "games"] as const).map((key) => (
+            {(["tv", "games", "live"] as const).map((key) => (
               <Link key={key} to={"/admin/" + key}>
                 {sections[key]}
                 <strong>{data[key].length}</strong>

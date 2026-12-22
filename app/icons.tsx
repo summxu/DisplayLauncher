@@ -17,6 +17,12 @@ const shapes = {
       </g>
     </>
   ),
+  live: (
+    <>
+      <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />
+      <path d="M7.5 7.5a6.4 6.4 0 0 0 0 9m9-9a6.4 6.4 0 0 1 0 9M4.6 4.6a10.5 10.5 0 0 0 0 14.8M19.4 4.6a10.5 10.5 0 0 1 0 14.8" />
+    </>
+  ),
   photo: (
     <>
       <rect x="2" y="4" width="20" height="16" rx="2" />

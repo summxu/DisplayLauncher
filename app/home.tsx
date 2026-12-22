@@ -4,9 +4,13 @@ import { useOutletContext } from "react-router"
 import {
   playbackSummary,
   type Account,
+  type CastPlaylist,
   type Catalog,
   type TV,
   type Game,
+  livePlaylist,
+  liveStatuses,
+  type LiveRoom,
   type LoginState,
   latestProgress,
 } from "../shared/model"
@@ -18,11 +22,10 @@ import "./screen.css"
 const tabs = [
   ["tv", "电视"],
   ["game", "游戏"],
+  ["live", "直播"],
   ["photo", "照片墙"],
   ["camera", "监控"],
 ] as const
-
-type Playing = { show: Pick<TV, "id" | "name" | "episodes">; index: number; start?: number }
 
 function Clock() {
   const [now, setNow] = useState<Date>()
@@ -158,13 +161,14 @@ function Card({
   action,
   progress,
 }: {
-  item: TV | Game
+  item: TV | Game | LiveRoom
   action: () => void
   progress?: ReturnType<typeof playbackSummary>
 }) {
   const title = useRef<HTMLSpanElement>(null)
   const [brokenCover, setBrokenCover] = useState("")
   const show = "episodes" in item ? item : undefined
+  const room = "title" in item ? item : undefined
   const cover = item.cover || show?.episodes[0]?.cover
   const watched = progress?.label
   useEffect(() => {
@@ -185,7 +189,7 @@ function Card({
       onMouseMove={(event) => {
         if (event.movementX || event.movementY) event.currentTarget.focus({ preventScroll: true })
       }}
-      aria-label={[item.name, watched].filter(Boolean).join("，")}
+      aria-label={[item.name, watched, room?.title, room && liveStatuses[room.status]].filter(Boolean).join("，")}
     >
       <span className="art">
         {cover && cover !== brokenCover ? (
@@ -196,15 +200,21 @@ function Card({
             draggable={false}
             onError={() => setBrokenCover(cover)}
           />
+        ) : room ? (
+          <Icon name="live" />
         ) : show ? (
           <Icon name="tv" />
         ) : null}
         {watched && <span className="progress-tag">{watched}</span>}
+        {room && (
+          <span className={"progress-tag live-status " + room.status}>{liveStatuses[room.status]}</span>
+        )}
       </span>
       <span className="caption">
         <span ref={title} className="title">
           <span>{item.name}</span>
         </span>
+        {room && <small>{room.title || "房间号 " + room.id}</small>}
       </span>
     </button>
   )
@@ -215,7 +225,7 @@ export default function Home() {
   const [tab, setTab] = useState(0)
   const [exiting, setExiting] = useState(false)
   const [login, setLogin] = useState(false)
-  const [playing, play] = useState<Playing>()
+  const [playing, play] = useState<CastPlaylist>()
   const [message, notify] = useState("")
   const [launching, setLaunching] = useState(false)
   const memory = useRef<string>(undefined)
@@ -224,10 +234,10 @@ export default function Home() {
   const history = latestProgress(catalog.history)
   useEffect(
     () =>
-      window.desktop?.onCast(({ index, start, ...show }) => {
+      window.desktop?.onCast((playlist) => {
         setExiting(false)
         setLogin(false)
-        play({ start, index, show })
+        play(playlist)
       }),
     [],
   )
@@ -262,12 +272,7 @@ export default function Home() {
       else setExiting(!exiting)
       return true
     }
-    if (login) return false
-    if (key === "F2") {
-      window.location.href = "/admin"
-      return true
-    }
-    if (exiting) return false
+    if (login || exiting) return false
     const nav = document.querySelectorAll<HTMLButtonElement>(".home nav button")
     if (key === "q" || key === "e") {
       focusItem(nav[(tab + (key === "q" ? -1 : 1) + tabs.length) % tabs.length])
@@ -323,9 +328,9 @@ export default function Home() {
   if (playing)
     return (
       <Player
-        key={playing.show.id + ":" + playing.index + ":" + playing.start}
-        {...playing}
-        play={(index) => play({ show: playing.show, index })}
+        key={playing.id + ":" + playing.index + ":" + playing.start}
+        show={playing}
+        play={(index) => play({ ...playing, index, start: undefined })}
         autoplay={catalog.settings.autoplay}
         close={() => play(undefined)}
       />
@@ -376,7 +381,7 @@ export default function Home() {
         </aside>
       </header>
       <div className="panel" key={icon}>
-        {tab === 0 && shows.length > 0 ? (
+        {icon === "tv" && shows.length > 0 ? (
           <div className="grid">
             {shows.map((show) => {
               const progress = playbackSummary(show, history.get(show.id))
@@ -385,21 +390,38 @@ export default function Home() {
                   key={show.id}
                   item={show}
                   progress={progress}
-                  action={() => play({ show, index: progress.index })}
+                  action={() => play({ ...show, index: progress.index })}
                 />
               )
             })}
           </div>
-        ) : tab === 1 && games.length > 0 ? (
+        ) : icon === "game" && games.length > 0 ? (
           <div className="grid">
             {games.map((game) => (
               <Card key={game.id} item={game} action={() => launch(game)} />
             ))}
           </div>
+        ) : icon === "live" && catalog.live.length > 0 ? (
+          <div className="grid">
+            {catalog.live.map((room) => (
+              <Card
+                key={room.id}
+                item={room}
+                action={() => {
+                  if (room.status === "offline") return notify("主播暂未开播")
+                  play(livePlaylist(room))
+                }}
+              />
+            ))}
+          </div>
         ) : (
           <div className="empty">
             <Icon name={icon} />
-            {tab < 2 ? (
+            {icon === "live" ? (
+              <>
+                <h2>还没有直播资源</h2>
+              </>
+            ) : icon === "tv" || icon === "game" ? (
               <>
                 <h2>还没有{label}资源</h2>
               </>

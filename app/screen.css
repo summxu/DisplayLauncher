@@ -38,6 +38,13 @@
     radial-gradient(ellipse at 25% -15%, #4f327d, transparent 63%),
     radial-gradient(ellipse at 100% 55%, #272857, transparent 60%), #110e26;
 }
+.home.live {
+  --accent: #078c87;
+  --highlight: #88ffda;
+  background:
+    radial-gradient(ellipse at 40% -20%, #145456, transparent 65%),
+    radial-gradient(ellipse at 100% 60%, #112e48, transparent 58%), #051725;
+}
 .home.photo {
   --accent: #d96992;
   --highlight: #ffc5cf;
@@ -285,6 +292,17 @@
   letter-spacing: 0.015em;
 }
 
+.live .art {
+  aspect-ratio: 16/9;
+}
+.live .caption small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #d4e6ed;
+  font-size: 0.98vw;
+}
 .game .art {
   aspect-ratio: 2/3;
 }

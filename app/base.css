@@ -49,3 +49,17 @@ img {
   display: block;
   object-fit: cover;
 }
+.live-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  white-space: nowrap;
+}
+.live-status.online::before {
+  content: "";
+  width: 0.72em;
+  height: 0.72em;
+  border-radius: 50%;
+  background: #36ec8d;
+  box-shadow: 0 0 0.45em #36ec8d66;
+}

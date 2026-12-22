@@ -6,6 +6,7 @@ import {
   type TV,
   type Episode,
   type Game,
+  type LiveRoom,
   type Progress,
   tvStatuses,
   type TvStatus,
@@ -99,6 +100,26 @@ export function openLibrary(file: string) {
     }
   }
 
+  db.exec("CREATE TABLE IF NOT EXISTS live_rooms(id TEXT PRIMARY KEY, data TEXT NOT NULL)")
+  // Keep current broadcast information in memory. Never restore a previous session's green dot.
+  const rooms = new Map<string, LiveRoom>()
+  for (const { data } of db.prepare("SELECT data FROM live_rooms ORDER BY rowid").all()) {
+    const room = JSON.parse(String(data))
+    rooms.set(room.id, { ...room, status: "unknown" })
+  }
+  function saveLive(room: LiveRoom) {
+    const { status, ...saved } = room
+    upsert("live_rooms", saved)
+    rooms.set(room.id, room)
+  }
+  function updateLive(previous: LiveRoom, next: LiveRoom) {
+    // A removal or re-import during the request takes precedence.
+    if (rooms.get(previous.id) !== previous || next.id !== previous.id) return false
+    if (previous.status === next.status && previous.title === next.title && previous.cover === next.cover)
+      return false
+    rooms.set(next.id, next)
+    return true
+  }
   const readSettings = (): Settings => {
     const row = db.prepare("SELECT data FROM settings WHERE id=1").get()
     return row
@@ -130,7 +151,7 @@ export function openLibrary(file: string) {
       .all()
       .map((row) => ({ ...row, finished: Boolean(row.finished) }) as Progress)
       .filter((entry) => !screenOnly || byId.has(entry.id))
-    return { tv, games, history, settings: readSettings() }
+    return { tv, games, live: [...rooms.values()], history, settings: readSettings() }
   }
   function setTvStatus(id: string, status: TvStatus) {
     if (!Object.hasOwn(tvStatuses, status)) throw Error("无效的资源状态")
@@ -139,7 +160,7 @@ export function openLibrary(file: string) {
       .run(status, id)
     if (!result.changes) throw Error("资源不存在")
   }
-  function upsert(table: "tv_resources" | "games", data: { id: string }) {
+  function upsert(table: "tv_resources" | "games" | "live_rooms", data: { id: string }) {
     db.prepare(`INSERT INTO ${table} VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data`).run(
       data.id,
       JSON.stringify(data),
@@ -198,6 +219,11 @@ export function openLibrary(file: string) {
     ).run(p.id, p.key, p.position, p.duration, p.updated, Number(p.finished), p.id, p.key)
   }
   function remove(type: string, id: string) {
+    if (type === "live") {
+      db.prepare("DELETE FROM live_rooms WHERE id=?").run(id)
+      rooms.delete(id)
+      return
+    }
     if (type !== "tv" && type !== "games") throw Error("未知资源类型")
     const table = type === "tv" ? "tv_resources" : "games"
     db.prepare(`DELETE FROM ${table} WHERE id=?`).run(id)
@@ -206,6 +232,9 @@ export function openLibrary(file: string) {
     snapshot,
     saveTv,
     saveGame,
+    saveLive,
+    updateLive,
+    liveRooms: () => [...rooms.values()],
     played,
     progress,
     remove,

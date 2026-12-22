@@ -27,8 +27,14 @@ export type Game = Item & {
   cwd: string
   lastPlayed?: number
 }
+export const liveStatuses = { online: "直播中", offline: "未开播", loop: "轮播中", unknown: "状态未知" }
+export type LiveRoom = Item & { title: string; status: keyof typeof liveStatuses }
 export type Cast = { id: string; url: string; name: string }
-export type CastPlaylist = Pick<TV, "id" | "name" | "episodes"> & { index: number; start?: number }
+export type CastPlaylist = Pick<TV, "id" | "name" | "episodes"> & { index: number; start?: number; live?: boolean }
+export function livePlaylist(room: LiveRoom): CastPlaylist {
+  const { id, name, title, url, cover } = room
+  return { id, name, live: true, index: 0, episodes: [{ key: id, name: title, url, cover, duration: 0 }] }
+}
 export type Account = { name: string; avatar: string }
 export type LoginState =
   { status: "waiting"; url: string } | { status: "scanned" | "expired" | "error" | "success" }
@@ -44,6 +50,7 @@ export type Settings = { startup: boolean; bestQuality: boolean; hideDanmaku: bo
 export type Catalog = {
   tv: TV[]
   games: Game[]
+  live: LiveRoom[]
   history: Progress[]
   addresses: string[]
   settings: Settings
@@ -62,7 +69,7 @@ export type MediaState = {
   ended: boolean
   message?: string
 }
-export type Playback = { id: string; key: string; start?: number }
+export type Playback = { id: string; key: string; start?: number; live?: boolean }
 export type Control = "toggle" | "seek" | "official" | "back"
 export type Desktop = {
   quit(): void
@@ -82,7 +89,7 @@ declare global {
 
 export function biliUrl(input: string) {
   const match = input.match(/https?:\/\/(?:[\w-]+\.)*(?:bilibili\.com|b23\.tv)\/[a-z0-9_~./?&=%+#:-]+/i)
-  if (!match) throw Error("请粘贴含有哔哩哔哩视频链接的分享文字")
+  if (!match) throw Error("请粘贴含有哔哩哔哩链接的分享文字")
   const url = new URL(match[0].replace(/[.:]+$/, ""))
   url.protocol = "https:"
   if (url.hostname === "m.bilibili.com") url.hostname = "www.bilibili.com"

@@ -112,7 +112,7 @@ async function start() {
   globalShortcut.register("Control+Alt+Home", restore)
   const broadcast = (state: MediaState) => screen.send("status", state)
   function flush() {
-    if (!active?.last || !active.last.ready) return
+    if (!active?.last || !active.last.ready || active.target.live) return
     const { position, duration, ended } = active.last
     active.saved = Date.now()
     library.progress({ ...active.target, position, duration, finished: ended, updated: active.saved })
@@ -129,6 +129,7 @@ async function start() {
     server.notify()
   }
   function overlay() {
+    if (active?.target.live && !ui.getVisible()) active.view.webContents.send("command", "back")
     ui.setVisible(true)
     screen.focus()
   }
@@ -149,13 +150,15 @@ async function start() {
   ipcMain.handle("play", (event, target: Playback) => {
     if (event.sender !== screen) return
     stop()
-    const { tv, settings, history } = library.snapshot()
-    const episode = tv
-      .find((t) => t.status !== "disabled" && t.id === target.id)
-      ?.episodes.find((ep) => ep.key === target.key)
-    if (!episode) throw Error("选集已失效")
+    const { tv, live, settings, history } = library.snapshot()
+    const episode = target.live
+      ? live.find((room) => room.id === target.id)
+      : tv
+          .find((t) => t.status !== "disabled" && t.id === target.id)
+          ?.episodes.find((ep) => ep.key === target.key)
+    if (!episode) throw Error(target.live ? "直播间已删除" : "选集已失效")
     const previous = history.find((h) => h.id === target.id && h.key === target.key)
-    const resume = target.start ?? (previous && !previous.finished ? previous.position : 0)
+    const resume = target.live ? 0 : target.start ?? (previous && !previous.finished ? previous.position : 0)
     const view = new WebContentsView({
       webPreferences: { partition, preload: join(folder, "media.cjs"), backgroundThrottling: false },
     })
@@ -184,10 +187,10 @@ async function start() {
       }
     })
     web.on("dom-ready", () => {
-      if (active?.view === view) web.send("configure", settings, resume)
+      if (active?.view === view) web.send("configure", settings, resume, target.live)
     })
     web.on("did-navigate-in-page", (_, url, isMainFrame) => {
-      if (!isMainFrame || active?.view !== view || !active.last?.ready) return
+      if (target.live || !isMainFrame || active?.view !== view || !active.last?.ready) return
       const last = active.last
       if (last.duration - last.position > 1 || !url.startsWith("https://www.bilibili.com/")) return
       if (episodeKey(url) !== target.key) updateMedia({ ...last, position: last.duration, ended: true })
@@ -214,6 +217,7 @@ async function start() {
     if (command === "back") return stop()
     const web = active.view.webContents
     if (command === "official") {
+      if (active.target.live) web.send("command", "official")
       web.setAudioMuted(false)
       ui.setVisible(false)
       web.focus()

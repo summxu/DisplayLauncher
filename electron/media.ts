@@ -5,6 +5,9 @@ let video: HTMLVideoElement | undefined
 let ended = false
 let resume = 0
 let settings: Settings
+let live = false
+let official = false
+let liveStyle: HTMLStyleElement | undefined
 let ready = false
 let lastDuration = 0
 let startedAt = 0
@@ -18,15 +21,15 @@ let promptClosed = false
 const element = (selector: string) => document.querySelector<HTMLElement>(selector)
 function status() {
   if (!video || !ready) return
-  if (Number.isFinite(video.duration) && video.duration > 0) lastDuration = video.duration
-  if (!lastDuration) return
+  if (!live && Number.isFinite(video.duration) && video.duration > 0) lastDuration = video.duration
+  if (!live && !lastDuration) return
   ended ||= video.ended
   const active = element(
     ".bpx-player-ctrl-quality-menu-item.bpx-state-active,.bpx-player-ctrl-quality-menu-item.active",
   )
   const label = active?.textContent?.trim()
   ipcRenderer.send("media-state", {
-    position: ended ? lastDuration : video.currentTime,
+    position: live ? 0 : ended ? lastDuration : video.currentTime,
     duration: lastDuration,
     quality: label && !label.includes("自动") ? label : video.videoHeight ? video.videoHeight + "P" : "",
     title: document.title
@@ -114,10 +117,32 @@ function checkPlayback() {
   }
 }
 
+function configureLive(media: HTMLVideoElement) {
+  if (media.readyState < 2 || playbackStart !== undefined) return
+  // Keep the official live player mounted so it can switch streams and reconnect.
+  if (!liveStyle) {
+    liveStyle = document.createElement("style")
+    liveStyle.textContent = `
+      /* The page header, gifts and chat sit above several nested player stacking contexts. */
+      body :has(#live-player) { z-index: auto !important; }
+      #live-player {
+        position: fixed !important; inset: 0 !important; z-index: 2147483647 !important;
+        width: 100vw !important; height: 100vh !important; background: black !important;
+      }
+      #live-player video { width: 100% !important; height: 100% !important; object-fit: contain !important; }
+      ${settings.hideDanmaku ? "#live-player .web-player-danmaku { display: none !important; }" : ""}
+    `
+    document.head.append(liveStyle)
+    liveStyle.disabled = official
+  }
+  playbackStart = media.currentTime
+  if (media.paused) media.play().catch(status)
+}
+
 function attach() {
   if (ended || !settings) return
   const media = document.querySelector<HTMLVideoElement>(
-    ".bpx-player-video-wrap video, #bilibili-player video, video",
+    live ? "#live-player video" : ".bpx-player-video-wrap video, #bilibili-player video, video",
   )
   if (!media) return
   if (video !== media) {
@@ -130,6 +155,11 @@ function attach() {
     video = media
     media.addEventListener("pause", status)
     media.addEventListener("timeupdate", checkPlayback)
+  }
+  if (live) {
+    if (!ready) configureLive(media)
+    else status()
+    return
   }
   if (media.readyState < 1 || !Number.isFinite(media.duration)) return
   if (!ready) configure(media)
@@ -145,18 +175,24 @@ window.addEventListener(
   },
   true,
 )
-ipcRenderer.on("configure", (_, prefs: Settings, position: number) => {
+ipcRenderer.on("configure", (_, prefs: Settings, position: number, isLive = false) => {
   settings = prefs
+  live = isLive
   resume = position || Math.max(0, Number(new URL(location.href).searchParams.get("t")) || 0)
   attach()
 })
 ipcRenderer.on("command", (_, command: Control, value: number) => {
+  if (live && (command === "official" || command === "back")) {
+    official = command === "official"
+    if (liveStyle) liveStyle.disabled = official
+    return
+  }
   if (!video) return
   if (command === "toggle") {
     if (video.paused) video.play().catch(status)
     else video.pause()
   }
-  if (command === "seek") video.currentTime = Math.max(0, Math.min(value, video.duration))
+  if (!live && command === "seek") video.currentTime = Math.max(0, Math.min(value, video.duration))
 
   status()
 })

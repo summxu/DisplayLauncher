@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import type { TV, MediaState } from "../shared/model"
+import type { CastPlaylist, MediaState } from "../shared/model"
 import { Icon } from "./icons"
 import Dancer from "./dancer"
 import { focusFirst, focusItem, useInput } from "./input"
@@ -10,14 +10,13 @@ function clock(seconds: number) {
 }
 
 type Props = {
-  show: Pick<TV, "name" | "episodes" | "id">
-  index: number
-  start?: number
+  show: CastPlaylist
   play: (index: number) => void
   close: () => void
   autoplay: boolean
 }
-export default function Player({ show, index, start, play, close, autoplay }: Props) {
+export default function Player({ show, play, close, autoplay }: Props) {
+  const { index, start, live } = show
   const [state, setState] = useState<MediaState>({
     position: 0,
     duration: 0,
@@ -63,6 +62,7 @@ export default function Player({ show, index, start, play, close, autoplay }: Pr
         id: show.id,
         key: episode.key,
         start,
+        live,
       })
       .then(() => {
         opened = true
@@ -86,7 +86,8 @@ export default function Player({ show, index, start, play, close, autoplay }: Pr
     if (key === "Escape" || key === "Backspace") {
       if (menu) setMenu(false)
       else close()
-    } else if (key === "ArrowDown" && !single) setMenu(true)
+    } else if (key === "ArrowDown" && live) desktop?.control("official")
+    else if (key === "ArrowDown" && !single) setMenu(true)
     else if (menu) {
       if (key === "ArrowUp") setMenu(false)
       else if (key === "ArrowLeft" || key === "ArrowRight") {
@@ -100,7 +101,7 @@ export default function Player({ show, index, start, play, close, autoplay }: Pr
     } else if (error || (slow && !state.ready)) return false
     else if (!state.ready) return true
     else if (key === " " || key === "Enter") desktop?.control("toggle")
-    else if (key === "ArrowLeft" || key === "ArrowRight")
+    else if (!live && (key === "ArrowLeft" || key === "ArrowRight"))
       desktop?.control("seek", state.position + (key === "ArrowLeft" ? -10 : 10))
     else if (key !== "ArrowUp") return false
     return true
@@ -131,7 +132,7 @@ export default function Player({ show, index, start, play, close, autoplay }: Pr
           ) : (
             <>
               <Dancer />
-              {slow && (
+              {(slow || live) && (
                 <button
                   className="official"
                   aria-label="打开官方页面"
@@ -150,7 +151,7 @@ export default function Player({ show, index, start, play, close, autoplay }: Pr
           <div className="now-playing">
             <strong>
               {show.name}
-              {!single && show.name !== episode.name && " · " + episode.name}
+              {(!single || live) && episode.name && show.name !== episode.name && " · " + episode.name}
             </strong>
             {state.quality && <span className="quality">{state.quality}</span>}
           </div>
@@ -178,17 +179,22 @@ export default function Player({ show, index, start, play, close, autoplay }: Pr
                 >
                   <Icon name={state.paused ? "play" : "pause"} />
                 </button>
-                {clock(state.position)}
-                <input
-                  type="range"
-                  aria-label="进度"
-                  value={state.position}
-                  max={state.duration}
-                  step="0.1"
-                  onChange={(e) => desktop?.control("seek", Number(e.target.value))}
-                />
-                {clock(state.duration)}
-                {/*{!singleCast && <button onClick={() => setMenu(!menu)}>{menu ? "收起" : "↓ 选集"}</button>}*/}
+                {live ? (
+                  <button onClick={() => desktop?.control("official")}>↓ 官方页面</button>
+                ) : (
+                  <>
+                    {clock(state.position)}
+                    <input
+                      type="range"
+                      aria-label="进度"
+                      value={state.position}
+                      max={state.duration}
+                      step="0.1"
+                      onChange={(e) => desktop?.control("seek", Number(e.target.value))}
+                    />
+                    {clock(state.duration)}
+                  </>
+                )}
               </div>
             )}
           </div>
