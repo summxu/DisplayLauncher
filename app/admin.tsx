@@ -7,7 +7,8 @@ import {
   type Game,
   type Parsed,
   type Settings,
-  type Recommendation,
+  biliUrl,
+  type CastHistory,
 } from "../shared/model"
 import "./admin.css"
 
@@ -15,14 +16,13 @@ const sections = {
   "": "概览",
   tv: "电视资源",
   games: "游戏资源",
-  recommendations: "首页推荐",
+  casts: "临时投放",
   settings: "启动器设置",
 }
 type Section = keyof typeof sections
 const base = { id: "", name: "", url: "", enabled: true, rank: 0, cover: "" }
 const newTV: TV = { ...base, description: "", episodes: [], kind: "单集" }
 const newGame: Game = { ...base, mode: "exe", args: [], cwd: "" }
-const newRec: Recommendation = { id: "", description: "", rank: 0, cover: "" }
 
 async function post<T = unknown>(path: string, value: unknown): Promise<T> {
   const response = await fetch("/api/" + path, {
@@ -136,6 +136,7 @@ function TvEditor({ initial }: { initial: TV }) {
     try {
       const result = await post<Parsed>("parse", { url: tv.url })
       change({
+        url: biliUrl(tv.url),
         name: tv.name || result.name,
         cover: tv.cover || result.cover,
         kind: result.kind,
@@ -169,9 +170,9 @@ function TvEditor({ initial }: { initial: TV }) {
       <div className="row">
         <input
           id="bili-url"
-          type="url"
+          type="text"
           required
-          placeholder="https://www.bilibili.com/video/…"
+          placeholder="粘贴 B 站链接或手机分享文字"
           value={tv.url}
           disabled={busy}
           onChange={(e) => change({ url: e.target.value })}
@@ -219,7 +220,7 @@ function TvEditor({ initial }: { initial: TV }) {
             <input
               aria-label="选集地址"
               required
-              type="url"
+              className="episode-url"
               value={ep.url}
               onChange={(e) =>
                 change({
@@ -347,41 +348,71 @@ function GameEditor({ initial }: { initial: Game }) {
     </Editor>
   )
 }
-function Recommend({ initial, tv }: { initial: Recommendation; tv: TV[] }) {
-  const [rec, set] = useState(initial)
+function Casting({ items }: { items: CastHistory[] }) {
+  const [url, setUrl] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState("")
+  const [error, setError] = useState("")
+  async function cast(value: string) {
+    setBusy(true)
+    setNotice("")
+    setError("")
+    try {
+      await post("cast", { url: value })
+      if (value === url) setUrl("")
+      setNotice("已发送到大屏")
+    } catch (error) {
+      setError(String(error))
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
-    <Editor title={rec.id ? "编辑推荐" : "添加推荐"} save={() => post("recommendations", rec)}>
-      <label>
-        电视资源
-        <select
+    <>
+      <h1>临时投放</h1>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          cast(url)
+        }}
+      >
+        <label htmlFor="cast-url">B 站链接或手机分享文字</label>
+        <textarea
+          id="cast-url"
+          rows={3}
           required
-          value={rec.id}
-          disabled={!!initial.id}
-          onChange={(e) => set({ ...rec, id: e.target.value })}
-        >
-          <option value="">请选择资源</option>
-          {tv.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>横版封面（默认使用资源封面）</label>
-      <Cover src={rec.cover} update={(cover) => set((old) => ({ ...old, cover }))} />
-      <label>
-        推荐描述
-        <input value={rec.description} onChange={(e) => set({ ...rec, description: e.target.value })} />
-      </label>
-      <label>
-        排序（小值优先）
-        <input
-          type="number"
-          value={rec.rank}
-          onChange={(e) => set({ ...rec, rank: Number(e.target.value) })}
+          disabled={busy}
+          value={url}
+          placeholder="可直接粘贴包含 b23.tv 短链接的分享内容"
+          onChange={(e) => setUrl(e.target.value)}
         />
-      </label>
-    </Editor>
+        <p>播放后仅保存在下方的观看记录中。</p>
+        <button className="primary" disabled={busy || !url.trim()}>
+          投到大屏
+        </button>
+        {notice && <p role="status">{notice}</p>}
+        {error && <p role="alert">{error}</p>}
+      </form>
+      <section className="casts">
+        <h2>观看记录</h2>
+        {!items.length && <p>暂无投放记录</p>}
+        {items.map((item) => (
+          <div key={item.url} className="row entry">
+            <div>
+              <b>{item.name}</b>
+              <small>{item.url}</small>
+              <small>
+                {new Date(item.updated).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}{" "}
+                · 已看 {Math.round((100 * item.position) / item.duration)}%
+              </small>
+            </div>
+            <button disabled={busy} onClick={() => cast(item.url)}>
+              重新投放
+            </button>
+          </div>
+        ))}
+      </section>
+    </>
   )
 }
 function Preferences({ initial }: { initial: Settings }) {
@@ -428,16 +459,8 @@ export default function Admin() {
   const { pathname } = useLocation()
   const [, , segment = "", id] = pathname.split("/")
   const section = segment as Section
-  const { tv, games, recommendations, settings } = data
-  const entries =
-    section === "tv"
-      ? tv
-      : section === "games"
-        ? games
-        : recommendations.map((r) => {
-            const item = tv.find((t) => t.id === r.id)
-            return { ...r, name: item?.name, cover: r.cover || item?.cover, enabled: item?.enabled }
-          })
+  const { tv, games, casts, settings } = data
+  const entries = section === "tv" ? tv : games
   async function remove(id: string) {
     if (!confirm("确定删除此条目？")) return
     try {
@@ -448,12 +471,13 @@ export default function Admin() {
   }
   function content() {
     if (section === "settings") return <Preferences initial={settings} />
-    if (!section)
+    if (section === "casts") return <Casting items={casts} />
+    if (!section || !(section in sections))
       return (
         <>
           <h1>资源概览</h1>
           <div className="stats">
-            {(["tv", "games", "recommendations"] as const).map((key) => (
+            {(["tv", "games", "casts"] as const).map((key) => (
               <Link key={key} to={"/admin/" + key}>
                 {sections[key]}
                 <strong>{data[key].length}</strong>
@@ -473,13 +497,6 @@ export default function Admin() {
     if (id && id !== "new" && !entries.some((item) => item.id === id)) return <p>资源不存在</p>
     if (id && section === "tv") return <TvEditor initial={tv.find((t) => t.id === id) || newTV} />
     if (id && section === "games") return <GameEditor initial={games.find((g) => g.id === id) || newGame} />
-    if (id && section === "recommendations")
-      return (
-        <Recommend
-          initial={recommendations.find((r) => r.id === id) || newRec}
-          tv={tv.filter((item) => item.id === id || !recommendations.some((r) => r.id === item.id))}
-        />
-      )
     return (
       <>
         <div className="row">

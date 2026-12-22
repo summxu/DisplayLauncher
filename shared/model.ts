@@ -24,7 +24,9 @@ export type Game = Item & {
   cwd: string
   lastPlayed?: number
 }
-export type Recommendation = { id: string; rank: number; cover: string; description: string }
+export type Cast = { id: string; url: string; name: string }
+export type CastHistory = Cast & { updated: number; position: number; duration: number }
+export type Account = { name: string; avatar: string }
 export type Progress = {
   id: string
   key: string
@@ -37,7 +39,7 @@ export type Settings = { startup: boolean; bestQuality: boolean; hideDanmaku: bo
 export type Catalog = {
   tv: TV[]
   games: Game[]
-  recommendations: Recommendation[]
+  casts: CastHistory[]
   history: Progress[]
   addresses: string[]
   settings: Settings
@@ -47,15 +49,19 @@ export type MediaState = {
   position: number
   duration: number
   paused: boolean
-  volume: number
+  quality: string
+  ready: boolean
+  title?: string
   ended: boolean
   message?: string
 }
-export type Playback = { id: string; key: string; restart?: boolean }
-export type Control = "toggle" | "seek" | "volume" | "official" | "back"
+export type Playback = { id: string; key: string; cast?: Cast }
+export type Control = "toggle" | "seek" | "official" | "back"
 export type Desktop = {
   quit(): void
   login(): void
+  account(): Promise<Account | null>
+  onCast(callback: (item: Cast) => void): () => void
   game(id: string): Promise<void>
   play(target: Playback): Promise<void>
   control(command: Control, value?: number): void
@@ -68,11 +74,35 @@ declare global {
 }
 
 export function biliUrl(input: string) {
-  const url = new URL(input.trim())
-  if (!["http:", "https:"].includes(url.protocol) || !/(^|\.)(bilibili\.com|b23\.tv)$/.test(url.hostname))
-    throw Error("请输入哔哩哔哩视频地址")
+  const match = input.match(/https?:\/\/(?:[\w-]+\.)*(?:bilibili\.com|b23\.tv)\/[a-z0-9_~./?&=%+#:-]+/i)
+  if (!match) throw Error("请粘贴含有哔哩哔哩视频链接的分享文字")
+  const url = new URL(match[0].replace(/[.:]+$/, ""))
   url.protocol = "https:"
+  if (url.hostname === "m.bilibili.com") url.hostname = "www.bilibili.com"
   return url.href
+}
+
+export function playbackSummary(show: TV, records: Progress[]) {
+  const seen = new Map(records.map((record) => [record.key, record]))
+  const last = records[0]
+  const lastIndex = show.episodes.findIndex((ep) => ep.key === last?.key)
+  let index = Math.max(0, lastIndex)
+  if (last?.finished) index = (index + 1) % show.episodes.length
+  if (!last) return { index, percent: undefined }
+  let watched = 0
+  for (const episode of show.episodes) {
+    const record = seen.get(episode.key)
+    if (record?.finished) watched++
+    else if (record?.duration) watched += Math.min(1, Math.max(0, record.position / record.duration))
+  }
+  const progress = (watched * 100) / show.episodes.length
+  const percent =
+    watched === show.episodes.length
+      ? 100
+      : progress > 0 && progress < 1
+        ? "<1"
+        : Math.min(99, Math.round(progress))
+  return { index, percent }
 }
 
 export function episodeKey(url: string) {

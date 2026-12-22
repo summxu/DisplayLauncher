@@ -1,34 +1,37 @@
 import { useEffect, useRef, useState } from "react"
-import type { TV, MediaState } from "../shared/model"
+import type { TV, Cast, MediaState } from "../shared/model"
 import { Icon } from "./icons"
-import { focusFirst, useInput } from "./input"
+import { focusFirst, focusItem, useInput } from "./input"
 
 function clock(seconds: number) {
   const minutes = Math.floor(seconds / 60)
   return minutes + ":" + String(Math.floor(seconds % 60)).padStart(2, "0")
 }
+
 type Props = {
-  show: TV
+  show: Pick<TV, "name" | "episodes" | "id">
   index: number
-  restart: boolean
+  cast?: Cast
   play: (index: number) => void
   close: () => void
   autoplay: boolean
 }
-export default function Player({ show, index, restart, play, close, autoplay }: Props) {
+export default function Player({ show, index, cast, play, close, autoplay }: Props) {
   const [state, setState] = useState<MediaState>({
-    paused: true,
     position: 0,
     duration: 0,
-    volume: 1,
+    paused: true,
+    ready: false,
+    quality: "",
     ended: false,
   })
   const [visible, setVisible] = useState(true)
-  const [menu, setMenu] = useState<"controls" | "episodes" | null>(null)
+  const [menu, setMenu] = useState(false)
   const [error, setError] = useState("")
   const hide = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const ep = show.episodes[index]
+  const episode = show.episodes[index]
   const desktop = window.desktop
+  const name = cast ? state.title || cast.name : show.name
   function reveal() {
     setVisible(true)
     clearTimeout(hide.current)
@@ -39,14 +42,22 @@ export default function Player({ show, index, restart, play, close, autoplay }: 
       setError("请在启动器内播放")
       return
     }
+    let opened = false
     const detach = desktop.listen((status) => {
+      if (!opened) return
+      if (status.message) setError(status.message)
+      if (status.ready) setError("")
       if (status.ended) {
         if (autoplay && index + 1 < show.episodes.length) play(index + 1)
         else close()
       } else setState(status)
     })
-    desktop.play({ id: show.id, key: ep.key, restart }).catch((err) => setError(String(err)))
-    reveal()
+    desktop
+      .play({ id: show.id, key: episode.key, cast })
+      .then(() => {
+        opened = true
+      })
+      .catch((err) => setError(String(err)))
     return () => {
       clearTimeout(hide.current)
       detach()
@@ -54,90 +65,116 @@ export default function Player({ show, index, restart, play, close, autoplay }: 
     }
   }, [])
   useEffect(() => {
-    if (menu) focusFirst()
+    if (menu && document.activeElement?.closest(".episodes")) return
+    if (menu || error) focusFirst()
     else (document.activeElement as HTMLElement)?.blur()
     reveal()
-  }, [menu])
+  }, [menu, error, state.ready])
   useInput((key) => {
     reveal()
     if (key === "Escape" || key === "Backspace") {
-      if (menu) setMenu(null)
+      if (menu) setMenu(false)
       else close()
-    } else if (key === " " || (!menu && key === "Enter")) desktop?.control("toggle")
-    else if (menu) return false
-    else if (key === "ArrowUp" || key === "ArrowDown") setMenu("controls")
+    } else if (key === "ArrowDown" && !cast) setMenu(true)
+    else if (menu) {
+      if (key === "ArrowUp") setMenu(false)
+      else if (key === "ArrowLeft" || key === "ArrowRight") {
+        const button = document.activeElement
+        focusItem(
+          (key === "ArrowLeft"
+            ? button?.previousElementSibling
+            : button?.nextElementSibling) as HTMLElement | null,
+        )
+      } else return false
+    } else if (error) return false
+    else if (!state.ready) return true
+    else if (key === " " || key === "Enter") desktop?.control("toggle")
     else if (key === "ArrowLeft" || key === "ArrowRight")
       desktop?.control("seek", state.position + (key === "ArrowLeft" ? -10 : 10))
-    else return false
+    else if (key !== "ArrowUp") return false
     return true
   })
-  const message = error || state.message || (!state.duration && "正在打开哔哩哔哩…")
   return (
     <main
-      className="screen player"
+      className={"screen player" + (state.ready ? "" : " loading")}
       onMouseMove={reveal}
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          if (menu) setMenu(null)
-          else desktop?.control("toggle")
-        }
+        if (e.target !== e.currentTarget) return
+        if (menu) setMenu(false)
+        else if (state.ready) desktop?.control("toggle")
       }}
     >
-      {message && <p className="toast">{message}</p>}
-      {(visible || menu || state.paused || message) && (
-        <div className="controls">
-          <h2>
+      {!state.ready && (
+        <div className="loading-message" role="status">
+          {error ? (
+            <>
+              <p>{error}</p>
+              <div className="actions">
+                <button data-first={!menu || undefined} onClick={close}>
+                  返回
+                </button>
+                {desktop && <button onClick={() => desktop.control("official")}>官方页面</button>}
+              </div>
+            </>
+          ) : (
+            <>
+              <span className="spinner" />
+              正在加载视频…
+            </>
+          )}
+        </div>
+      )}
+      {(visible || menu || state.paused || !state.ready) && (
+        <>
+          <div className="now-playing">
             <button aria-label="返回" onClick={close}>
               <Icon name="back" />
             </button>
-            {show.name}　{ep.name !== show.name && ep.name}
-          </h2>
-          {menu === "episodes" && (
-            <div className="episodes">
-              {show.episodes.map((episode, i) => (
+            <strong>
+              {name}
+              {!cast && name !== episode.name && " · " + episode.name}
+            </strong>
+            {state.quality && <span className="quality">{state.quality}</span>}
+          </div>
+          <div className="controls">
+            {menu && (
+              <div className="episodes">
+                {show.episodes.map((ep, i) => (
+                  <button
+                    key={ep.key}
+                    aria-current={index === i}
+                    data-first={index === i || undefined}
+                    onClick={() => (index === i ? setMenu(false) : play(i))}
+                  >
+                    <small>第 {i + 1} 集</small>
+                    <span>{ep.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {state.ready && (
+              <div className="timeline">
                 <button
-                  key={episode.key}
-                  data-first={index === i || undefined}
-                  onClick={() => (index === i ? setMenu(null) : play(i))}
+                  aria-label={state.paused ? "播放" : "暂停"}
+                  onClick={() => desktop?.control("toggle")}
                 >
-                  {episode.name}
+                  <Icon name={state.paused ? "play" : "pause"} />
                 </button>
-              ))}
-            </div>
-          )}
-          <div className="timeline">
-            {clock(state.position)}
-            <input
-              type="range"
-              aria-label="进度"
-              value={state.position}
-              max={state.duration}
-              step="0.1"
-              onChange={(e) => desktop?.control("seek", Number(e.target.value))}
-            />
-            {clock(state.duration)}
+                {clock(state.position)}
+                <input
+                  type="range"
+                  aria-label="进度"
+                  value={state.position}
+                  max={state.duration}
+                  step="0.1"
+                  onChange={(e) => desktop?.control("seek", Number(e.target.value))}
+                />
+                {clock(state.duration)}
+                {!cast && <button onClick={() => setMenu(!menu)}>{menu ? "收起" : "↓ 选集"}</button>}
+              </div>
+            )}
           </div>
-          <div className="actions">
-            <button disabled={!index} onClick={() => play(index - 1)}>
-              上一集
-            </button>
-            <button onClick={() => desktop?.control("seek", state.position - 10)}>−10 秒</button>
-            <button data-first={menu === "controls" || undefined} onClick={() => desktop?.control("toggle")}>
-              {state.paused ? "播放" : "暂停"}
-            </button>
-            <button onClick={() => desktop?.control("seek", state.position + 10)}>+10 秒</button>
-            <button disabled={index + 1 >= show.episodes.length} onClick={() => play(index + 1)}>
-              下一集
-            </button>
-            <button onClick={() => setMenu(menu === "episodes" ? "controls" : "episodes")}>选集</button>
-            <button onClick={() => desktop?.control("volume", state.volume - 0.1)}>音量 −</button>
-            {Math.round(state.volume * 100)}%
-            <button onClick={() => desktop?.control("volume", state.volume + 0.1)}>＋</button>
-            <button title="按 Esc 返回" onClick={() => desktop?.control("official")}>
-              官方页面
-            </button>
-          </div>
-        </div>
+        </>
       )}
     </main>
   )

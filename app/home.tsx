@@ -1,8 +1,17 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useOutletContext } from "react-router"
-import type { Catalog, TV, Game, Item, Progress } from "../shared/model"
-import { Icon, type SymbolName } from "./icons"
-import { useInput, focusFirst } from "./input"
+import {
+  playbackSummary,
+  type Account,
+  type Catalog,
+  type Cast,
+  type TV,
+  type Game,
+  type Item,
+  type Progress,
+} from "../shared/model"
+import { Icon } from "./icons"
+import { useInput, focusFirst, focusItem } from "./input"
 import Player from "./player"
 import "./screen.css"
 
@@ -12,7 +21,8 @@ const tabs = [
   ["photo", "照片墙"],
   ["camera", "监控"],
 ] as const
-type Page = "main" | "history" | "details" | "settings" | "exit"
+
+type Playing = { show: Pick<TV, "id" | "name" | "episodes">; index: number; cast?: Cast }
 
 function Clock() {
   const [now, setNow] = useState<Date>()
@@ -27,115 +37,122 @@ function Clock() {
     </time>
   )
 }
-function Heading({ icon, children, more }: { icon: SymbolName; children: ReactNode; more?: () => void }) {
-  return (
-    <h2>
-      <Icon name={icon} />
-      {children}
-      {more && (
-        <button data-key="more" onClick={more}>
-          更多 <Icon name="next" />
-        </button>
-      )}
-    </h2>
-  )
-}
-export function Art({ cover, name }: { cover: string; name: string }) {
-  return cover ? <img src={cover} alt="" draggable={false} /> : <span className="fallback">{name}</span>
-}
-function Bar({ progress }: { progress?: Progress }) {
-  if (!progress?.duration) return null
-  const percent = Math.min(100, Math.round((100 * progress.position) / progress.duration))
-  return (
-    <span className="progress">
-      <i>
-        <b style={{ width: percent + "%" }} />
-      </i>
-      {percent}%
-    </span>
-  )
-}
-function Card({
-  item,
-  action,
-  group,
-  progress,
-  first,
-  description,
-  cover,
-}: {
-  item: Item
-  action: () => void
-  group: string
-  progress?: Progress
-  first?: boolean
-  description?: string
-  cover?: string
-}) {
+
+function Profile() {
+  const [account, setAccount] = useState<Account | null>()
+  useEffect(() => {
+    const desktop = window.desktop
+    if (!desktop) return
+    let current = 0
+    function refresh() {
+      const request = ++current
+      desktop
+        ?.account()
+        .then((value) => {
+          if (request === current) setAccount(value)
+        })
+        .catch(() => {
+          if (request === current) setAccount(undefined)
+        })
+    }
+    refresh()
+    window.addEventListener("focus", refresh)
+    const timer = setInterval(refresh, 60000)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener("focus", refresh)
+    }
+  }, [])
+  if (account)
+    return (
+      <img
+        className="avatar"
+        src={account.avatar}
+        referrerPolicy="no-referrer"
+        alt={account.name}
+        title={account.name}
+      />
+    )
   return (
     <button
-      className={"card " + group}
-      data-key={group + item.id}
-      data-first={first || undefined}
-      onClick={action}
-      aria-label={item.name}
+      className="login"
+      data-key="login"
+      onClick={() => window.desktop?.login()}
+      aria-label="登录哔哩哔哩"
     >
-      <Art cover={cover || item.cover} name={group === "recent" ? item.name : ""} />
-      <span className="caption">
-        <Icon name="play" />
-        {group === "recent" ? (
-          <Bar progress={progress} />
+      <span>bilibili</span>去登录
+    </button>
+  )
+}
+
+function Card({ item, action, percent }: { item: Item; action: () => void; percent?: number | string }) {
+  const title = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const el = title.current!
+    const observer = new ResizeObserver(() => {
+      const overflow = el.scrollWidth - el.clientWidth
+      el.style.setProperty("--distance", -overflow + "px")
+      el.style.setProperty("--duration", Math.max(4, overflow / (innerWidth * 0.035)) + "s")
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [item.name])
+  return (
+    <button className="card" data-key={item.id} onClick={action} aria-label={item.name}>
+      <span className="art">
+        {item.cover ? (
+          <img src={item.cover} referrerPolicy="no-referrer" alt="" draggable={false} />
         ) : (
-          <span>
-            {item.name}
-            {description && <small>{description}</small>}
-          </span>
+          <Icon name={"episodes" in item ? "tv" : "game"} />
         )}
+      </span>
+      <span className="caption">
+        <span ref={title} className="title">
+          <span>{item.name}</span>
+        </span>
+        {percent !== undefined && <span className="percent">{percent}%</span>}
       </span>
     </button>
   )
 }
+
 export default function Home() {
   const catalog = useOutletContext<Catalog>()
   const [tab, setTab] = useState(0)
-  const [page, setPage] = useState<Page>("main")
-  const [selected, select] = useState<TV>()
-  const [playing, play] = useState<number>()
-  const restart = useRef(false)
+  const [exiting, setExiting] = useState(false)
+  const [playing, play] = useState<Playing>()
   const [message, notify] = useState("")
   const [launching, setLaunching] = useState(false)
-  const memory = useRef<Record<string, string>>({})
-  const panel = useRef<HTMLDivElement>(null)
+  const memory = useRef<string>(undefined)
   const shows = catalog.tv.filter((item) => item.enabled)
   const games = catalog.games.filter((item) => item.enabled)
-  const show = shows.find((item) => item.id === selected?.id)
-  const history = new Map<string, Progress>()
+  const history = new Map<string, Progress[]>()
   for (const entry of catalog.history) {
-    if (!history.has(entry.id) && shows.some((t) => t.id === entry.id)) history.set(entry.id, entry)
+    const records = history.get(entry.id)
+    if (records) records.push(entry)
+    else history.set(entry.id, [entry])
   }
-  const recent = [...history.keys()].map((id) => shows.find((t) => t.id === id)!)
-  const played = games.filter((game) => game.lastPlayed).sort((a, b) => b.lastPlayed! - a.lastPlayed!)
-  const recommended = catalog.recommendations.filter((r) => shows.some((t) => t.id === r.id))
-  const location = playing !== undefined ? "player" : page + tab
-  const previousPage = useRef<Page>("main")
-  function startEpisode(index: number, fromStart = false) {
-    if (!show) return
-    select(show)
-    restart.current = fromStart
-    play(index)
-  }
+  useEffect(
+    () =>
+      window.desktop?.onCast((cast) => {
+        setExiting(false)
+        play({
+          cast,
+          index: 0,
+          show: {
+            id: cast.id,
+            name: cast.name,
+            episodes: [{ key: cast.id, name: cast.name, url: cast.url, duration: 0, cover: "" }],
+          },
+        })
+      }),
+    [],
+  )
   useEffect(() => {
-    if (playing !== undefined) return
-    const panelEl = panel.current!
-    panelEl.scrollTop = 0
-    const frame = requestAnimationFrame(() => focusFirst(memory.current[location]))
-    return () => cancelAnimationFrame(frame)
-  }, [location])
-  useEffect(() => {
-    if (playing === undefined && page === "details" && !show) setPage("main")
-    if (playing === undefined && document.activeElement === document.body)
-      focusFirst(memory.current[location])
-  }, [catalog, playing])
+    if (playing) return
+    if (exiting) focusFirst()
+    else if (document.activeElement === document.body) focusFirst(memory.current)
+  }, [playing, exiting, catalog])
   useEffect(() => {
     const timer = setTimeout(() => notify(""), 3500)
     return () => clearTimeout(timer)
@@ -155,38 +172,55 @@ export default function Home() {
       window.removeEventListener("mousemove", mouse)
     }
   }, [])
-  function back() {
-    if (page === "main") setPage("exit")
-    else setPage(page === "details" ? previousPage.current : "main")
-  }
+
   useInput((key) => {
     if (key === "Escape" || key === "Backspace") {
-      back()
+      setExiting(!exiting)
       return true
     }
     if (key === "F2") {
       window.location.href = "/admin"
       return true
     }
+    if (exiting) return false
+    const nav = document.querySelectorAll<HTMLButtonElement>(".home nav button")
     if (key === "q" || key === "e") {
-      setTab((tab + (key === "q" ? 3 : 1)) % 4)
-      setPage("main")
+      focusItem(nav[(tab + (key === "q" ? -1 : 1) + tabs.length) % tabs.length])
+      return true
+    }
+    const active = document.activeElement as HTMLElement
+    if (active.closest("header") && (key === "ArrowLeft" || key === "ArrowRight")) {
+      const buttons = [...document.querySelectorAll<HTMLButtonElement>(".home header button")]
+      const index = buttons.indexOf(active as HTMLButtonElement)
+      focusItem(buttons[index + (key === "ArrowLeft" ? -1 : 1)])
+      return true
+    }
+    if (key !== "ArrowUp" && key !== "ArrowDown") return false
+    const grid = document.querySelector<HTMLElement>(".grid")
+    if (active.closest("header")) {
+      if (key === "ArrowDown") focusItem(document.querySelector<HTMLElement>(".panel button"))
+      return true
+    }
+    if (active.closest(".panel")) {
+      if (grid) {
+        const cards = [...grid.querySelectorAll("button")]
+        const cols = getComputedStyle(grid).gridTemplateColumns.split(" ").length
+        const index = cards.indexOf(active as HTMLButtonElement)
+        if (key === "ArrowDown") {
+          if ((Math.floor(index / cols) + 1) * cols < cards.length)
+            focusItem(cards[Math.min(index + cols, cards.length - 1)])
+          return true
+        }
+        if (index >= cols) {
+          focusItem(cards[index - cols])
+          return true
+        }
+      }
+      if (key === "ArrowUp") focusItem(nav[tab])
       return true
     }
     return false
-  }, playing === undefined)
-  function indexFor(item: TV) {
-    const entry = history.get(item.id)
-    const index = item.episodes.findIndex((ep) => ep.key === entry?.key)
-    if (entry?.finished && index < item.episodes.length - 1) return index + 1
-    return Math.max(0, index)
-  }
-  function open(item: TV, direct = false) {
-    previousPage.current = page
-    select(item)
-    setPage("details")
-    if (direct || item.episodes.length === 1) play(indexFor(item))
-  }
+  }, !playing)
   async function launch(game: Game) {
     if (launching) return
     if (!window.desktop) return notify("请在大屏上启动游戏")
@@ -200,241 +234,95 @@ export default function Home() {
       setLaunching(false)
     }
   }
-  if (selected && playing !== undefined)
+
+  if (playing)
     return (
       <Player
-        key={playing}
-        show={selected}
-        index={playing}
-        restart={restart.current}
-        play={(i) => {
-          restart.current = false
-          play(i)
-        }}
-        autoplay={catalog.settings.autoplay}
-        close={() => {
-          restart.current = false
-          play(undefined)
-        }}
+        key={playing.show.id + ":" + playing.index}
+        {...playing}
+        play={(index) => play({ ...playing, index })}
+        autoplay={!playing.cast && catalog.settings.autoplay}
+        close={() => play(undefined)}
       />
     )
-  const titles = { main: "", history: "观看历史", details: show?.name, exit: "退出启动器", settings: "设置" }
-  const empty = (name: string) => (
-    <div className="empty">
-      <Icon name={tab === 0 ? "tv" : "game"} />
-      <h2>还没有{name}</h2>
-      <p>在电脑或手机打开资源管理，添加{name}</p>
-    </div>
-  )
+  const [icon, label] = tabs[tab]
+  if (exiting)
+    return (
+      <main className={"screen home " + icon}>
+        <div className="empty">
+          <h2>确定退出启动器？</h2>
+          <div className="actions">
+            <button data-first onClick={() => setExiting(false)}>
+              取消
+            </button>
+            <button onClick={() => window.desktop?.quit()}>退出</button>
+          </div>
+        </div>
+      </main>
+    )
   return (
     <main
-      className="screen home"
+      className={"screen home " + icon}
       onFocus={(e) => {
-        if (e.target.dataset.key) memory.current[location] = e.target.dataset.key
+        memory.current = e.target.dataset.key
       }}
     >
       <header>
-        {page === "main" ? (
-          <nav>
-            {tabs.map(([icon, title], i) => (
-              <button key={title} aria-current={tab === i} onClick={() => setTab(i)}>
-                <Icon name={icon} />
-                {title}
-              </button>
-            ))}
-          </nav>
-        ) : (
-          <button className="back" onClick={back}>
-            <Icon name="back" />
-            {titles[page]}
-          </button>
-        )}
+        <nav>
+          {tabs.map(([name, title], i) => (
+            <button
+              key={name}
+              data-key={name}
+              aria-current={tab === i}
+              onFocus={() => setTab(i)}
+              onMouseMove={(e) => {
+                if (e.movementX || e.movementY) e.currentTarget.focus()
+              }}
+              onClick={() => setTab(i)}
+            >
+              <Icon name={name} />
+              {title}
+            </button>
+          ))}
+        </nav>
         <aside>
           <Clock />
-          {page === "main" && (
-            <>
-              <button aria-label="设置" onClick={() => setPage("settings")}>
-                <Icon name="settings" />
-              </button>
-              <button aria-label="退出" onClick={() => setPage("exit")}>
-                <Icon name="exit" />
-              </button>
-            </>
-          )}
+          <Profile />
         </aside>
       </header>
-      <div className="panel" ref={panel}>
-        {page === "main" && tab === 0 && (
-          <>
-            {!!recent.length && (
-              <section>
-                <Heading icon="history" more={() => setPage("history")}>
-                  最近观看 <em>（{recent.length}）</em>
-                </Heading>
-                <div className="strip">
-                  {recent.slice(0, 8).map((item, i) => (
-                    <Card
-                      key={item.id}
-                      first={i === 0}
-                      item={item}
-                      group="recent"
-                      progress={history.get(item.id)}
-                      action={() => open(item, true)}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
-            {!!recommended.length && (
-              <section>
-                <Heading icon="star">推荐</Heading>
-                <div className="banners">
-                  {recommended.map((r, i) => {
-                    const item = shows.find((t) => t.id === r.id)!
-                    return (
-                      <Card
-                        key={r.id}
-                        first={!recent.length && i === 0}
-                        item={item}
-                        group="banner"
-                        description={r.description}
-                        cover={r.cover}
-                        action={() => open(item)}
-                      />
-                    )
-                  })}
-                </div>
-              </section>
-            )}
-            {shows.length ? (
-              <section>
-                <Heading icon="grid">全部资源</Heading>
-                <div className="posters">
-                  {shows.map((item, i) => (
-                    <Card
-                      key={item.id}
-                      first={!recent.length && !recommended.length && i === 0}
-                      item={item}
-                      group="poster"
-                      action={() => open(item)}
-                    />
-                  ))}
-                </div>
-              </section>
-            ) : (
-              empty("电视资源")
-            )}
-          </>
-        )}
-        {page === "main" && tab === 1 && (
-          <>
-            {!!played.length && (
-              <section>
-                <Heading icon="history">最近游玩</Heading>
-                <div className="banners">
-                  {played.slice(0, 3).map((game, i) => (
-                    <Card
-                      key={game.id}
-                      first={i === 0}
-                      item={game}
-                      group="banner"
-                      action={() => launch(game)}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
-            {games.length ? (
-              <section>
-                <Heading icon="game">全部游戏</Heading>
-                <div className="posters">
-                  {games.map((game, i) => (
-                    <Card
-                      key={game.id}
-                      first={!played.length && i === 0}
-                      item={game}
-                      group="poster"
-                      action={() => launch(game)}
-                    />
-                  ))}
-                </div>
-              </section>
-            ) : (
-              empty("游戏")
-            )}
-          </>
-        )}
-        {page === "main" && tab > 1 && (
-          <div className="empty">
-            <Icon name={tabs[tab][0]} />
-            <h2>敬请期待</h2>
+      <div className="panel" key={icon}>
+        {tab === 0 && shows.length > 0 ? (
+          <div className="grid">
+            {shows.map((show) => {
+              const { index, percent } = playbackSummary(show, history.get(show.id) || [])
+              return <Card key={show.id} item={show} percent={percent} action={() => play({ show, index })} />
+            })}
           </div>
-        )}
-        {page === "history" && (
-          <div className="posters">
-            {recent.map((item, i) => (
-              <Card
-                key={item.id}
-                first={i === 0}
-                item={item}
-                group="poster"
-                action={() => open(item, true)}
-              />
+        ) : tab === 1 && games.length > 0 ? (
+          <div className="grid">
+            {games.map((game) => (
+              <Card key={game.id} item={game} action={() => launch(game)} />
             ))}
           </div>
-        )}
-        {page === "details" && show && (
-          <div className="detail">
-            <div className="blur" style={{ backgroundImage: "url(" + show.cover + ")" }} />
-            <div className="art">
-              <Art name={show.name} cover={show.cover} />
-            </div>
-            <article>
-              <h1>{show.name}</h1>
-              <p>
-                {show.kind} · 共 {show.episodes.length} 集
-              </p>
-              <p>{show.description}</p>
-              <div className="actions">
-                <button data-first onClick={() => startEpisode(indexFor(show))}>
-                  <Icon name="play" />
-                  {history.has(show.id) ? "继续播放" : "立即播放"}
+        ) : (
+          <div className="empty">
+            <Icon name={icon} />
+            {tab < 2 ? (
+              <>
+                <h2>还没有{label}资源</h2>
+                <button
+                  data-key="manage"
+                  onClick={() => (window.location.href = "/admin/" + (tab === 0 ? "tv" : "games"))}
+                >
+                  资源管理
                 </button>
-                <button onClick={() => startEpisode(0, true)}>从头播放</button>
-              </div>
-              <h2>选集</h2>
-              <div className="episodes">
-                {show.episodes.map((ep, i) => (
-                  <button key={ep.key} data-key={ep.key} onClick={() => startEpisode(i)}>
-                    {ep.cover && <img src={ep.cover} alt="" />}
-                    <span>{ep.name}</span>
-                    <Bar progress={catalog.history.find((h) => h.id === show.id && h.key === ep.key)} />
-                  </button>
+                {catalog.addresses.map((url) => (
+                  <small key={url}>{url}</small>
                 ))}
-              </div>
-            </article>
-          </div>
-        )}
-        {page === "exit" && (
-          <div className="empty">
-            <h2>确定退出启动器？</h2>
-            <div className="actions">
-              <button data-first onClick={back}>
-                取消
-              </button>
-              <button onClick={() => window.desktop?.quit()}>退出</button>
-            </div>
-          </div>
-        )}
-        {page === "settings" && (
-          <div className="empty">
-            <button data-first onClick={() => window.desktop?.login()}>
-              登录哔哩哔哩
-            </button>
-            <button onClick={() => (window.location.href = "/admin")}>资源管理</button>
-            {catalog.addresses.map((address) => (
-              <small key={address}>{address}</small>
-            ))}
+              </>
+            ) : (
+              <h2>敬请期待</h2>
+            )}
           </div>
         )}
       </div>

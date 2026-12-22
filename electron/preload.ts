@@ -1,9 +1,16 @@
 import { contextBridge, ipcRenderer } from "electron"
-import type { Desktop, MediaState } from "../shared/model"
+import type { Cast, Desktop, MediaState } from "../shared/model"
 
 const desktop: Desktop = {
   quit: () => ipcRenderer.send("quit"),
   login: () => ipcRenderer.send("login"),
+  account: () => ipcRenderer.invoke("account"),
+  onCast(callback) {
+    const listener = (_: Electron.IpcRendererEvent, item: Cast) => callback(item)
+    ipcRenderer.on("cast", listener)
+    ipcRenderer.send("cast-ready")
+    return () => ipcRenderer.removeListener("cast", listener)
+  },
   game: (id) => ipcRenderer.invoke("game", id),
   play: (target) => ipcRenderer.invoke("play", target),
   control: (command, value) => ipcRenderer.send("control", command, value),

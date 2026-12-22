@@ -7,7 +7,7 @@ import {
   type Episode,
   type Game,
   type Progress,
-  type Recommendation,
+  type CastHistory,
   type Settings,
 } from "../shared/model.ts"
 
@@ -28,11 +28,31 @@ export function openLibrary(file: string) {
       );
       CREATE TABLE games(id TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE game_history(id TEXT PRIMARY KEY REFERENCES games ON DELETE CASCADE, lastPlayed INTEGER, count INTEGER);
-      CREATE TABLE recommendations(id TEXT PRIMARY KEY REFERENCES tv_resources ON DELETE CASCADE, data TEXT NOT NULL);
       CREATE TABLE settings(id INTEGER PRIMARY KEY, data TEXT NOT NULL);
       PRAGMA user_version=1;
       COMMIT;
     `)
+  }
+
+  if (db.prepare("PRAGMA user_version").get()?.user_version === 1) {
+    db.exec(`
+      BEGIN;
+      CREATE TABLE cast_history(
+        url TEXT PRIMARY KEY, id TEXT NOT NULL, name TEXT NOT NULL, updated INTEGER, position REAL, duration REAL
+      );
+      PRAGMA user_version=2;
+      COMMIT;
+    `)
+  }
+  function saveCast(item: CastHistory) {
+    db.prepare("INSERT OR REPLACE INTO cast_history VALUES(?,?,?,?,?,?)").run(
+      biliUrl(item.url),
+      item.id,
+      item.name,
+      item.updated,
+      item.position,
+      item.duration,
+    )
   }
 
   const readSettings = (): Settings => {
@@ -59,18 +79,14 @@ export function openLibrary(file: string) {
       .all()
       .map(({ data, lastPlayed }): Game => ({ ...JSON.parse(String(data)), lastPlayed }))
       .sort((a, b) => a.rank - b.rank)
-    const recommendations = db
-      .prepare("SELECT data FROM recommendations")
-      .all()
-      .map(({ data }): Recommendation => JSON.parse(String(data)))
-      .sort((a, b) => a.rank - b.rank)
+    const casts = db.prepare("SELECT * FROM cast_history ORDER BY updated DESC").all() as CastHistory[]
     const history = db
       .prepare("SELECT * FROM watch_history ORDER BY updated DESC,rowid DESC")
       .all()
       .map((row) => ({ ...row, finished: Boolean(row.finished) }) as Progress)
-    return { tv, games, recommendations, history, settings: readSettings() }
+    return { tv, games, casts, history, settings: readSettings() }
   }
-  function upsert(table: "tv_resources" | "games" | "recommendations", data: { id: string }) {
+  function upsert(table: "tv_resources" | "games", data: { id: string }) {
     db.prepare(`INSERT INTO ${table} VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data`).run(
       data.id,
       JSON.stringify(data),
@@ -128,7 +144,8 @@ export function openLibrary(file: string) {
     ).run(p.id, p.key, p.position, p.duration, p.updated, Number(p.finished), p.id, p.key)
   }
   function remove(type: string, id: string) {
-    const table = type === "tv" ? "tv_resources" : type === "games" ? "games" : "recommendations"
+    if (type !== "tv" && type !== "games") throw Error("未知资源类型")
+    const table = type === "tv" ? "tv_resources" : "games"
     db.prepare(`DELETE FROM ${table} WHERE id=?`).run(id)
   }
   return {
@@ -140,7 +157,7 @@ export function openLibrary(file: string) {
     remove,
     readSettings,
     saveSettings,
-    recommend: (item: Recommendation) => upsert("recommendations", item),
+    saveCast,
     close: () => db.close(),
   }
 }

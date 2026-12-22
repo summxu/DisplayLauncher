@@ -30,33 +30,9 @@ const shapes = {
       <path d="m16 10 6-4v12l-6-4Z" />
     </>
   ),
-  history: (
-    <>
-      <path d="M3 11a9 9 0 1 1 2 7M1 9l2 3 3-2m6-3v5l4 2" />
-    </>
-  ),
-  star: (
-    <>
-      <circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" />
-      <path
-        fill="#0b2041"
-        stroke="none"
-        d="m12 4 2.3 5 5.7.6-4.2 4 1.1 5.5-4.9-2.8-4.9 2.8 1.1-5.5-4.2-4L9.7 9Z"
-      />
-    </>
-  ),
-  exit: <path d="M14 5V3H4v18h10v-2m-4-7h11m-4-4 4 4-4 4" />,
+  pause: <path d="M8 5v14M16 5v14" strokeWidth="4" />,
   play: <path fill="currentColor" stroke="none" d="M5 4q0-2 2-1l13 8q2 1 0 2L7 21q-2 1-2-1Z" />,
-  next: <path d="m9 5 7 7-7 7" />,
-  grid: <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" />,
   back: <path d="m11 5-7 7 7 7m-7-7h16" />,
-  settings: (
-    <>
-      <circle cx="12" cy="12" r="8" />
-      <circle cx="12" cy="12" r="3" />
-      <path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2" />
-    </>
-  ),
 }
 export type SymbolName = keyof typeof shapes
 export function Icon({ name }: { name: SymbolName }) {

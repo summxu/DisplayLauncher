@@ -5,6 +5,7 @@ import {
   dialog,
   globalShortcut,
   ipcMain,
+  session,
   shell,
   WebContentsView,
 } from "electron"
@@ -13,13 +14,35 @@ import { spawn } from "node:child_process"
 import { openLibrary } from "../server/database"
 import { serve } from "../server/http"
 import { parse, partition } from "./parse"
-import type { Control, MediaState, Playback, Settings } from "../shared/model"
-import { episodeKey } from "../shared/model"
+import {
+  biliUrl,
+  episodeKey,
+  type Account,
+  type Cast,
+  type Control,
+  type MediaState,
+  type Playback,
+  type Settings,
+} from "../shared/model"
 
 const port = 3210
 const origin = "http://127.0.0.1:" + port
 const folder = import.meta.dirname
 let restore = () => {}
+async function account(): Promise<Account | null> {
+  const response = await session
+    .fromPartition(partition)
+    .fetch("https://api.bilibili.com/x/web-interface/nav", {
+      credentials: "include",
+      cache: "no-store",
+      signal: AbortSignal.timeout(7000),
+      headers: { Referer: "https://www.bilibili.com/" },
+    })
+  if (!response.ok) throw Error("登录状态暂不可用")
+  const { data } = (await response.json()) as { data?: { isLogin: boolean; uname: string; face: string } }
+  if (!data?.isLogin) return null
+  return { name: data.uname, avatar: data.face?.replace(/^http:/, "https:") || "" }
+}
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on("second-instance", () => restore())
@@ -40,12 +63,40 @@ async function start() {
     library.saveSettings(value)
   }
   updateSettings(library.readSettings())
-  const server = await serve(port, root, join(folder, "client"), library, parse, updateSettings)
+  let pendingCast: Cast | undefined
+  let listening = false
+  const server = await serve(
+    port,
+    root,
+    join(folder, "client"),
+    library,
+    parse,
+    updateSettings,
+    async (item) => {
+      if (screen.isDestroyed()) throw Error("大屏未就绪")
+      pendingCast = item
+      restore()
+      if (screen.getURL() && new URL(screen.getURL()).pathname !== "/") {
+        await screen.loadURL(origin)
+      } else deliverCast()
+    },
+  )
   const win = new BaseWindow({ frame: false, fullscreen: true, show: false, backgroundColor: "#081630" })
   const ui = new WebContentsView({ webPreferences: { preload: join(folder, "preload.cjs") } })
   ui.setBackgroundColor("#00000000")
   win.contentView.addChildView(ui)
   const screen = ui.webContents
+  function deliverCast() {
+    if (!pendingCast || !listening) return
+    screen.send("cast", pendingCast)
+    pendingCast = undefined
+  }
+  ipcMain.on("cast-ready", (event) => {
+    if (event.sender !== screen) return
+    listening = true
+    deliverCast()
+  })
+  ipcMain.handle("account", (event) => (event.sender === screen ? account() : null))
   screen.setWindowOpenHandler(() => ({ action: "deny" }))
   screen.on("will-navigate", (event, url) => {
     if (new URL(url).origin !== origin) event.preventDefault()
@@ -70,10 +121,19 @@ async function start() {
   globalShortcut.register("Control+Alt+Home", restore)
   const broadcast = (state: MediaState) => screen.send("status", state)
   function flush() {
-    if (!active?.last) return
+    if (!active?.last || !active.last.ready) return
     const { position, duration, ended } = active.last
     active.saved = Date.now()
-    library.progress({ ...active.target, position, duration, finished: ended, updated: active.saved })
+    const cast = active.target.cast
+    if (cast) {
+      library.saveCast({
+        ...cast,
+        name: active.last.title || cast.name,
+        position,
+        duration,
+        updated: active.saved,
+      })
+    } else library.progress({ ...active.target, position, duration, finished: ended, updated: active.saved })
   }
   function stop() {
     if (!active) return
@@ -93,8 +153,14 @@ async function start() {
   function updateMedia(state: MediaState) {
     if (!active || active.last?.ended) return
     const paused = state.paused && !active.last?.paused
+    const first = state.ready && !active.last?.ready
     active.last = state
-    if (state.ended || paused || Date.now() - active.saved >= 5000) flush()
+    if (first || state.ended || paused || Date.now() - active.saved >= 5000) flush()
+    if (first) {
+      active.view.webContents.setAudioMuted(false)
+      if (ui.getVisible()) screen.focus()
+      server.notify()
+    }
     if (state.ended) overlay()
     broadcast(state)
   }
@@ -102,9 +168,9 @@ async function start() {
     if (event.sender !== screen) return
     stop()
     const { tv, settings, history } = library.snapshot()
-    const episode = tv
-      .find((t) => t.enabled && t.id === target.id)
-      ?.episodes.find((ep) => ep.key === target.key)
+    const episode =
+      target.cast ||
+      tv.find((t) => t.enabled && t.id === target.id)?.episodes.find((ep) => ep.key === target.key)
     if (!episode) throw Error("选集已失效")
     const previous = history.find((h) => h.id === target.id && h.key === target.key)
     const view = new WebContentsView({
@@ -112,11 +178,18 @@ async function start() {
     })
     const web = view.webContents
     active = { view, target, saved: 0 }
+    web.setAudioMuted(true)
     view.setBackgroundColor("#000000")
     win.contentView.addChildView(view, 0)
     resize()
     overlay()
     web.setWindowOpenHandler(() => ({ action: "deny" }))
+    // The official player can take keyboard focus when entering web fullscreen.
+    web.on("focus", () => {
+      setImmediate(() => {
+        if (active?.view === view && ui.getVisible()) screen.focus()
+      })
+    })
     web.on("before-input-event", (e, input) => {
       if (input.key === "Escape" && input.type === "keyDown") {
         e.preventDefault()
@@ -125,19 +198,27 @@ async function start() {
     })
     web.on("dom-ready", () => {
       if (active?.view === view)
-        web.send("configure", settings, target.restart || previous?.finished ? 0 : previous?.position || 0)
+        web.send("configure", settings, target.cast || previous?.finished ? 0 : previous?.position || 0)
     })
     web.on("did-navigate-in-page", (_, url, isMainFrame) => {
-      if (!isMainFrame || active?.view !== view || !active.last) return
+      if (!isMainFrame || active?.view !== view || !active.last?.ready) return
       const last = active.last
       if (last.duration - last.position > 1 || !url.startsWith("https://www.bilibili.com/")) return
       if (episodeKey(url) !== target.key) updateMedia({ ...last, position: last.duration, ended: true })
     })
     const problem = (message: string) => {
-      if (active?.view === view && !active.last)
-        broadcast({ message, position: 0, duration: 0, paused: true, ended: false, volume: 1 })
+      if (active?.view === view && !active.last?.ready)
+        broadcast({
+          message,
+          position: 0,
+          duration: 0,
+          paused: true,
+          ended: false,
+          quality: "",
+          ready: false,
+        })
     }
-    web.loadURL(episode.url).catch(() => problem("网页加载失败，请检查网络或返回重试"))
+    web.loadURL(biliUrl(episode.url)).catch(() => problem("网页加载失败，请检查网络或返回重试"))
     setTimeout(() => problem("播放器未就绪，请切换到官方页面检查登录及播放权限"), 15000)
   })
   ipcMain.on("media-state", (event, state: MediaState) => {
@@ -148,12 +229,18 @@ async function start() {
     if (command === "back") return stop()
     const web = active.view.webContents
     if (command === "official") {
+      web.setAudioMuted(false)
       ui.setVisible(false)
       web.focus()
     } else web.send("command", command, value)
   })
+  let loginWindow: BrowserWindow | undefined
   ipcMain.on("login", (event) => {
     if (event.sender !== screen) return
+    if (loginWindow) {
+      loginWindow.focus()
+      return
+    }
     const login = new BrowserWindow({
       parent: win,
       modal: true,
@@ -161,6 +248,20 @@ async function start() {
       height: 760,
       autoHideMenuBar: true,
       webPreferences: { partition },
+    })
+    loginWindow = login
+    login.on("closed", () => {
+      loginWindow = undefined
+      if (!screen.isDestroyed()) screen.focus()
+    })
+    login.webContents.on("did-navigate", (_, url) => {
+      if (new URL(url).hostname !== "passport.bilibili.com") {
+        account()
+          .then((profile) => {
+            if (profile && !login.isDestroyed()) login.close()
+          })
+          .catch(() => {})
+      }
     })
     login.webContents.on("before-input-event", (_, input) => {
       if (input.key === "Escape") login.close()
@@ -207,7 +308,10 @@ async function start() {
     app.quit()
   })
   screen.on("did-start-navigation", (_, url, inPlace) => {
-    if (!inPlace && url.startsWith(origin)) stop()
+    if (!inPlace && url.startsWith(origin)) {
+      listening = false
+      stop()
+    }
   })
   await screen.loadURL(origin)
   restore()
