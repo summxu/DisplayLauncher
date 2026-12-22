@@ -88,3 +88,38 @@ test("重复添加合并，重启保留房间但重新查询开播状态", async
     rmSync(dir, { recursive: true })
   }
 })
+
+test("大屏和后台按最近观看直播排序，重启、刷新与重新添加保留记录，删除清除记录", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 100 })
+  const dir = mkdtempSync(join(tmpdir(), "launcher-live-history-"))
+  const path = join(dir, "launcher.db")
+  let db = openLibrary(path)
+  try {
+    const room = await parseLive(link, api(1))
+    const add = (id: string) => db.saveLive({ ...room, id, url: "https://live.bilibili.com/" + id })
+    for (const id of ["1", "2", "3", "4"]) add(id)
+    db.playedLive("2")
+    t.mock.timers.tick(100)
+    db.playedLive("3")
+    await refreshLive(db, () => {}, api(0))
+    add("2")
+    db.close()
+    db = openLibrary(path)
+    for (const screenOnly of [true, false]) {
+      const { live, history } = db.snapshot(screenOnly)
+      assert.deepEqual(live.map((item) => item.id), ["3", "2", "1", "4"])
+      assert.equal(live[0].lastPlayed, 200)
+      assert.deepEqual(history, [])
+    }
+    t.mock.timers.tick(100)
+    db.playedLive("2")
+    assert.equal(db.snapshot(true).live[0].id, "2")
+    db.remove("live", "2")
+    db.playedLive("2")
+    add("2")
+    assert.deepEqual(db.snapshot().live.map((item) => item.id), ["3", "1", "4", "2"])
+  } finally {
+    db.close()
+    rmSync(dir, { recursive: true })
+  }
+})

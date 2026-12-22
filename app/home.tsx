@@ -189,7 +189,7 @@ function Card({
       onMouseMove={(event) => {
         if (event.movementX || event.movementY) event.currentTarget.focus({ preventScroll: true })
       }}
-      aria-label={[item.name, watched, room?.title, room && liveStatuses[room.status]].filter(Boolean).join("，")}
+      aria-label={[item.name, watched, room && liveStatuses[room.status]].filter(Boolean).join("，")}
     >
       <span className="art">
         {cover && cover !== brokenCover ? (
@@ -214,7 +214,6 @@ function Card({
         <span ref={title} className="title">
           <span>{item.name}</span>
         </span>
-        {room && <small>{room.title || "房间号 " + room.id}</small>}
       </span>
     </button>
   )

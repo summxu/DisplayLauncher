@@ -28,7 +28,7 @@ export type Game = Item & {
   lastPlayed?: number
 }
 export const liveStatuses = { online: "直播中", offline: "未开播", loop: "轮播中", unknown: "状态未知" }
-export type LiveRoom = Item & { title: string; status: keyof typeof liveStatuses }
+export type LiveRoom = Item & { title: string; status: keyof typeof liveStatuses; lastPlayed?: number }
 export type Cast = { id: string; url: string; name: string }
 export type CastPlaylist = Pick<TV, "id" | "name" | "episodes"> & { index: number; start?: number; live?: boolean }
 export function livePlaylist(room: LiveRoom): CastPlaylist {

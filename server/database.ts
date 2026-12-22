@@ -108,9 +108,16 @@ export function openLibrary(file: string) {
     rooms.set(room.id, { ...room, status: "unknown" })
   }
   function saveLive(room: LiveRoom) {
-    const { status, ...saved } = room
+    const { status, ...saved } = { ...room, lastPlayed: rooms.get(room.id)?.lastPlayed }
     upsert("live_rooms", saved)
-    rooms.set(room.id, room)
+    rooms.set(room.id, { ...saved, status })
+  }
+  function playedLive(id: string) {
+    const room = rooms.get(id)
+    if (!room) return
+    const lastPlayed = Date.now()
+    db.prepare("UPDATE live_rooms SET data=json_set(data, '$.lastPlayed', ?) WHERE id=?").run(lastPlayed, id)
+    rooms.set(id, { ...room, lastPlayed })
   }
   function updateLive(previous: LiveRoom, next: LiveRoom) {
     // A removal or re-import during the request takes precedence.
@@ -151,7 +158,8 @@ export function openLibrary(file: string) {
       .all()
       .map((row) => ({ ...row, finished: Boolean(row.finished) }) as Progress)
       .filter((entry) => !screenOnly || byId.has(entry.id))
-    return { tv, games, live: [...rooms.values()], history, settings: readSettings() }
+    const live = [...rooms.values()].sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
+    return { tv, games, live, history, settings: readSettings() }
   }
   function setTvStatus(id: string, status: TvStatus) {
     if (!Object.hasOwn(tvStatuses, status)) throw Error("无效的资源状态")
@@ -233,6 +241,7 @@ export function openLibrary(file: string) {
     saveTv,
     saveGame,
     saveLive,
+    playedLive,
     updateLive,
     liveRooms: () => [...rooms.values()],
     played,

@@ -20,7 +20,7 @@ const port = 3210
 const origin = "http://127.0.0.1:" + port
 const folder = import.meta.dirname
 let restore = () => {}
-async function account(): Promise<Account | null> {
+async function account(): Promise<(Account & { vip: boolean }) | null> {
   const response = await session
     .fromPartition(partition)
     .fetch("https://api.bilibili.com/x/web-interface/nav", {
@@ -30,9 +30,15 @@ async function account(): Promise<Account | null> {
       headers: { Referer: "https://www.bilibili.com/" },
     })
   if (!response.ok) throw Error("登录状态暂不可用")
-  const { data } = (await response.json()) as { data?: { isLogin: boolean; uname: string; face: string } }
+  const { data } = (await response.json()) as {
+    data?: { isLogin: boolean; uname: string; face: string; vipStatus?: number; vip?: { status: number } }
+  }
   if (!data?.isLogin) return null
-  return { name: data.uname, avatar: data.face?.replace(/^http:/, "https:") || "" }
+  return {
+    name: data.uname,
+    avatar: data.face?.replace(/^http:/, "https:") || "",
+    vip: (data.vip?.status ?? data.vipStatus) === 1,
+  }
 }
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
@@ -129,7 +135,7 @@ async function start() {
     server.notify()
   }
   function overlay() {
-    if (active?.target.live && !ui.getVisible()) active.view.webContents.send("command", "back")
+    if (active && !ui.getVisible()) active.view.webContents.send("command", "back")
     ui.setVisible(true)
     screen.focus()
   }
@@ -140,6 +146,7 @@ async function start() {
     active.last = state
     if (first || state.ended || paused || Date.now() - active.saved >= 5000) flush()
     if (first) {
+      if (active.target.live) library.playedLive(active.target.id)
       active.view.webContents.setAudioMuted(false)
       if (ui.getVisible()) screen.focus()
       server.notify()
@@ -163,6 +170,12 @@ async function start() {
       webPreferences: { partition, preload: join(folder, "media.cjs"), backgroundThrottling: false },
     })
     const web = view.webContents
+    if (settings.bestQuality && !target.live) {
+      const vip = account()
+        .then((user) => !!user?.vip)
+        .catch(() => false)
+      web.ipc.handle("quality-vip", () => vip)
+    }
     active = { view, target, saved: 0 }
     web.setAudioMuted(true)
     view.setBackgroundColor("#000000")
@@ -217,7 +230,7 @@ async function start() {
     if (command === "back") return stop()
     const web = active.view.webContents
     if (command === "official") {
-      if (active.target.live) web.send("command", "official")
+      web.send("command", "official")
       web.setAudioMuted(false)
       ui.setVisible(false)
       web.focus()

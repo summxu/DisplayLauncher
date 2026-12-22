@@ -292,17 +292,6 @@
   letter-spacing: 0.015em;
 }
 
-.live .art {
-  aspect-ratio: 16/9;
-}
-.live .caption small {
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: #d4e6ed;
-  font-size: 0.98vw;
-}
 .game .art {
   aspect-ratio: 2/3;
 }

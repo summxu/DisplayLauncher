@@ -132,16 +132,6 @@ export default function Player({ show, play, close, autoplay }: Props) {
           ) : (
             <>
               <Dancer />
-              {(slow || live) && (
-                <button
-                  className="official"
-                  aria-label="打开官方页面"
-                  title="打开官方页面"
-                  onClick={() => desktop?.control("official")}
-                >
-                  <Icon name="external" />
-                </button>
-              )}
             </>
           )}
         </div>
@@ -179,9 +169,6 @@ export default function Player({ show, play, close, autoplay }: Props) {
                 >
                   <Icon name={state.paused ? "play" : "pause"} />
                 </button>
-                {live ? (
-                  <button onClick={() => desktop?.control("official")}>↓ 官方页面</button>
-                ) : (
                   <>
                     {clock(state.position)}
                     <input
@@ -194,7 +181,6 @@ export default function Player({ show, play, close, autoplay }: Props) {
                     />
                     {clock(state.duration)}
                   </>
-                )}
               </div>
             )}
           </div>
