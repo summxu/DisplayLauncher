@@ -10,7 +10,6 @@ import {
   type Progress,
   tvStatuses,
   type TvStatus,
-  type Settings,
 } from "../shared/model.ts"
 
 export function openLibrary(file: string) {
@@ -30,7 +29,6 @@ export function openLibrary(file: string) {
       );
       CREATE TABLE games(id TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE game_history(id TEXT PRIMARY KEY REFERENCES games ON DELETE CASCADE, lastPlayed INTEGER, count INTEGER);
-      CREATE TABLE settings(id INTEGER PRIMARY KEY, data TEXT NOT NULL);
       PRAGMA user_version=3;
       COMMIT;
     `)
@@ -127,15 +125,6 @@ export function openLibrary(file: string) {
     rooms.set(next.id, next)
     return true
   }
-  const readSettings = (): Settings => {
-    const row = db.prepare("SELECT data FROM settings WHERE id=1").get()
-    return row
-      ? JSON.parse(String(row.data))
-      : { startup: true, bestQuality: true, hideDanmaku: true, autoplay: true }
-  }
-  function saveSettings(settings: Settings) {
-    db.prepare("INSERT OR REPLACE INTO settings VALUES(1,?)").run(JSON.stringify(settings))
-  }
   function snapshot(screenOnly = false) {
     const tv = db
       .prepare(`SELECT json_remove(data, '$.rank') AS data FROM tv_resources
@@ -159,7 +148,7 @@ export function openLibrary(file: string) {
       .map((row) => ({ ...row, finished: Boolean(row.finished) }) as Progress)
       .filter((entry) => !screenOnly || byId.has(entry.id))
     const live = [...rooms.values()].sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
-    return { tv, games, live, history, settings: readSettings() }
+    return { tv, games, live, history }
   }
   function setTvStatus(id: string, status: TvStatus) {
     if (!Object.hasOwn(tvStatuses, status)) throw Error("无效的资源状态")
@@ -247,8 +236,6 @@ export function openLibrary(file: string) {
     played,
     progress,
     remove,
-    readSettings,
-    saveSettings,
     setTvStatus,
     close: () => db.close(),
   }

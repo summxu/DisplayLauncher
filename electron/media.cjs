@@ -1,14 +1,10 @@
-import { ipcRenderer } from "electron"
-import type { Control, Settings } from "../shared/model"
-import { bestQuality } from "./quality"
-
-let video: HTMLVideoElement | undefined
+const { ipcRenderer } = require("electron")
+let video
 let ended = false
 let resume = 0
-let settings: Settings
 let live = false
 let official = false
-let liveStyle: HTMLStyleElement | undefined
+let liveStyle
 let ready = false
 let lastDuration = 0
 let startedAt = 0
@@ -16,10 +12,9 @@ let lastChange = 0
 let selectingQuality = false
 let liveQuality = ""
 let resumeApplied = false
-let playbackStart: number | undefined
+let playbackStart
 let promptClosed = false
-
-const element = (selector: string) => document.querySelector<HTMLElement>(selector)
+const element = (selector) => document.querySelector(selector)
 function status() {
   if (!video || !ready) return
   if (!live && Number.isFinite(video.duration) && video.duration > 0) lastDuration = video.duration
@@ -27,8 +22,9 @@ function status() {
   ended ||= video.ended
   const label = live
     ? element("#live-player .selected-qn")?.textContent?.trim() || liveQuality
-    : element(".bpx-player-ctrl-quality-menu-item:is(.bpx-state-active,.active) .bpx-player-ctrl-quality-text")
-        ?.textContent?.trim()
+    : element(
+        ".bpx-player-ctrl-quality-menu-item:is(.bpx-state-active,.active) .bpx-player-ctrl-quality-text",
+      )?.textContent?.trim()
   ipcRenderer.send("media-state", {
     position: live ? 0 : ended ? lastDuration : video.currentTime,
     duration: lastDuration,
@@ -41,12 +37,10 @@ function status() {
     ended,
   })
 }
-
-const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 async function selectQuality() {
   const vip = !live && (await ipcRenderer.invoke("quality-vip").catch(() => false))
-  const rejected = new Set<string>()
+  const rejected = new Set()
   let pending = ""
   let clickedAt = 0
   let confirmed = ""
@@ -65,9 +59,7 @@ async function selectQuality() {
     menu.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }))
     await delay(350)
     if (official || ended) return
-    const items = menu.querySelectorAll<HTMLElement>(
-      live ? ".panel .list-it" : ".bpx-player-ctrl-quality-menu-item",
-    )
+    const items = menu.querySelectorAll(live ? ".panel .list-it" : ".bpx-player-ctrl-quality-menu-item")
     const choices = Array.from(items, (item) => {
       const text = item.querySelector(".bpx-player-ctrl-quality-text") || item
       const selected = item.matches(".bpx-state-active,.active,.selected,[aria-checked=true]")
@@ -93,7 +85,13 @@ async function selectQuality() {
         pending = ""
       }
     }
-    const best = bestQuality(choices, rejected)
+    const index = await ipcRenderer.invoke(
+      "best-quality",
+      choices.map(({ label, selected, restricted }) => ({ label, selected, restricted })),
+      rejected,
+    )
+    if (official || ended) return
+    const best = choices[index]
     const stable = best?.selected && best.label === confirmed
     confirmed = best?.selected ? best.label : ""
     if (best && !best.selected && !pending) {
@@ -107,10 +105,10 @@ async function selectQuality() {
   }
 }
 
-function configure(media: HTMLVideoElement) {
+function configure(media) {
   const now = performance.now()
   const full = element(".bpx-player-ctrl-web")
-  const toggle = document.querySelector<HTMLInputElement>(".bpx-player-dm-switch input")
+  const toggle = document.querySelector(".bpx-player-dm-switch input")
   const dismiss = element(".bili-mini-close-icon")
   if (!promptClosed && dismiss?.offsetWidth) {
     promptClosed = true
@@ -124,16 +122,12 @@ function configure(media: HTMLVideoElement) {
         full.click()
         lastChange = now
       }
-      if (settings.hideDanmaku && toggle?.checked) {
+      if (toggle?.checked) {
         toggle.click()
         lastChange = now
       }
     }
-    if (
-      !full?.classList.contains("bpx-state-entered") ||
-      (settings.hideDanmaku && (!toggle || toggle.checked)) ||
-      selectingQuality
-    )
+    if (!full?.classList.contains("bpx-state-entered") || !toggle || toggle.checked || selectingQuality)
       return
   }
   const bounds = media.getBoundingClientRect()
@@ -160,7 +154,7 @@ function checkPlayback() {
   }
 }
 
-function configureLive(media: HTMLVideoElement) {
+function configureLive(media) {
   if (media.readyState < 2 || playbackStart !== undefined) return
   // Keep the official live player mounted so it can switch streams and reconnect.
   if (!liveStyle) {
@@ -173,7 +167,7 @@ function configureLive(media: HTMLVideoElement) {
         width: 100vw !important; height: 100vh !important; background: black !important;
       }
       #live-player video { width: 100% !important; height: 100% !important; object-fit: contain !important; }
-      ${settings.hideDanmaku ? "#live-player .web-player-danmaku { display: none !important; }" : ""}
+      #live-player .web-player-danmaku { display: none !important; }
     `
     document.head.append(liveStyle)
     liveStyle.disabled = official
@@ -183,8 +177,8 @@ function configureLive(media: HTMLVideoElement) {
 }
 
 function attach() {
-  if (ended || !settings) return
-  const media = document.querySelector<HTMLVideoElement>(
+  if (ended) return
+  const media = document.querySelector(
     live ? "#live-player video" : ".bpx-player-video-wrap video, #bilibili-player video, video",
   )
   if (!media) return
@@ -202,12 +196,10 @@ function attach() {
   if (media.readyState < 1 || (!live && !Number.isFinite(media.duration))) return
   if (!startedAt) {
     startedAt = performance.now()
-    if (settings.bestQuality) {
-      selectingQuality = true
-      void selectQuality().finally(() => {
-        selectingQuality = false
-      })
-    }
+    selectingQuality = true
+    void selectQuality().finally(() => {
+      selectingQuality = false
+    })
   }
   if (live) {
     if (selectingQuality && performance.now() - startedAt < 4000) return
@@ -228,13 +220,13 @@ window.addEventListener(
   },
   true,
 )
-ipcRenderer.on("configure", (_, prefs: Settings, position: number, isLive = false) => {
-  settings = prefs
+ipcRenderer.once("configure", (_, position, isLive = false) => {
   live = isLive
   resume = position || Math.max(0, Number(new URL(location.href).searchParams.get("t")) || 0)
   attach()
+  setInterval(attach, 350)
 })
-ipcRenderer.on("command", (_, command: Control, value: number) => {
+ipcRenderer.on("command", (_, command, value) => {
   if (command === "official" || command === "back") {
     official = command === "official"
     if (official) liveQuality = ""
@@ -247,7 +239,5 @@ ipcRenderer.on("command", (_, command: Control, value: number) => {
     else video.pause()
   }
   if (!live && command === "seek") video.currentTime = Math.max(0, Math.min(value, video.duration))
-
   status()
 })
-setInterval(attach, 350)

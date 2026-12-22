@@ -1,10 +1,11 @@
-import { app, BaseWindow, dialog, globalShortcut, ipcMain, session, shell, WebContentsView } from "electron"
+import { app, BaseWindow, globalShortcut, ipcMain, session, shell, WebContentsView } from "electron"
 import { join, dirname } from "node:path"
 import { spawn } from "node:child_process"
-import { openLibrary } from "../server/database"
-import { serve } from "../server/http"
-import { parse, partition } from "./parse"
-import { login } from "./login"
+import { openLibrary } from "../server/database.ts"
+import { serve } from "../server/http.ts"
+import { parse, partition } from "./parse.ts"
+import { login } from "./login.ts"
+import { bestQuality, type Quality } from "./quality.ts"
 import {
   biliUrl,
   episodeKey,
@@ -13,13 +14,11 @@ import {
   type Control,
   type MediaState,
   type Playback,
-  type Settings,
-} from "../shared/model"
+} from "../shared/model.ts"
 
 const port = 3210
 const origin = "http://127.0.0.1:" + port
 const folder = import.meta.dirname
-let restore = () => {}
 async function account(): Promise<(Account & { vip: boolean }) | null> {
   const response = await session
     .fromPartition(partition)
@@ -40,46 +39,30 @@ async function account(): Promise<(Account & { vip: boolean }) | null> {
     vip: (data.vip?.status ?? data.vipStatus) === 1,
   }
 }
-if (!app.requestSingleInstanceLock()) app.quit()
-else {
-  app.on("second-instance", () => restore())
-  app
-    .whenReady()
-    .then(start)
-    .catch((error) => {
-      dialog.showErrorBox("启动失败", String(error))
-      app.quit()
-    })
-}
 
-async function start() {
+export async function start() {
   const root = app.getPath("userData")
   const library = openLibrary(join(root, "launcher.db"))
-  const updateSettings = (value: Settings) => {
-    if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: value.startup })
-    library.saveSettings(value)
-  }
-  updateSettings(library.readSettings())
   let pendingCast: CastPlaylist | undefined
   let listening = false
-  const server = await serve(
-    port,
-    root,
-    join(folder, "client"),
-    library,
-    parse,
-    updateSettings,
-    async (item) => {
-      if (screen.isDestroyed()) throw Error("大屏未就绪")
-      pendingCast = item
-      restore()
-      if (screen.getURL() && new URL(screen.getURL()).pathname !== "/") {
-        await screen.loadURL(origin)
-      } else deliverCast()
-    },
-  )
-  const win = new BaseWindow({ frame: false, fullscreen: true, show: false, backgroundColor: "#081630" })
-  const ui = new WebContentsView({ webPreferences: { preload: join(folder, "preload.cjs") } })
+  const server = await serve(port, root, library, parse, async (item) => {
+    if (screen.isDestroyed()) throw Error("大屏未就绪")
+    pendingCast = item
+    restore()
+    if (screen.getURL() && new URL(screen.getURL()).pathname !== "/") {
+      await screen.loadURL(origin)
+    } else deliverCast()
+  })
+  const win = new BaseWindow({
+    frame: false,
+    fullscreen: true,
+    show: false,
+    backgroundColor: "#081630",
+    icon: join(folder, "../launcher.ico"),
+  })
+  const ui = new WebContentsView({
+    webPreferences: { preload: join(folder, "preload.cjs"), devTools: false },
+  })
   ui.setBackgroundColor("#00000000")
   win.contentView.addChildView(ui)
   const screen = ui.webContents
@@ -105,7 +88,7 @@ async function start() {
     ui.setBounds(bounds)
     active?.view.setBounds(bounds)
   }
-  restore = () => {
+  function restore() {
     if (win.isDestroyed()) return
     if (win.isMinimized()) win.restore()
     ui.setVisible(true)
@@ -157,7 +140,7 @@ async function start() {
   ipcMain.handle("play", (event, target: Playback) => {
     if (event.sender !== screen) return
     stop()
-    const { tv, live, settings, history } = library.snapshot()
+    const { tv, live, history } = library.snapshot()
     const episode = target.live
       ? live.find((room) => room.id === target.id)
       : tv
@@ -165,12 +148,23 @@ async function start() {
           ?.episodes.find((ep) => ep.key === target.key)
     if (!episode) throw Error(target.live ? "直播间已删除" : "选集已失效")
     const previous = history.find((h) => h.id === target.id && h.key === target.key)
-    const resume = target.live ? 0 : target.start ?? (previous && !previous.finished ? previous.position : 0)
+    const resume = target.live
+      ? 0
+      : (target.start ?? (previous && !previous.finished ? previous.position : 0))
     const view = new WebContentsView({
-      webPreferences: { partition, preload: join(folder, "media.cjs"), backgroundThrottling: false },
+      webPreferences: {
+        partition,
+        preload: join(folder, "media.cjs"),
+        backgroundThrottling: false,
+        devTools: false,
+      },
     })
     const web = view.webContents
-    if (settings.bestQuality && !target.live) {
+    web.ipc.handle("best-quality", (_, choices: Quality[], rejected: Set<string>) => {
+      const best = bestQuality(choices, rejected)
+      return best ? choices.indexOf(best) : -1
+    })
+    if (!target.live) {
       const vip = account()
         .then((user) => !!user?.vip)
         .catch(() => false)
@@ -200,7 +194,7 @@ async function start() {
       }
     })
     web.on("dom-ready", () => {
-      if (active?.view === view) web.send("configure", settings, resume, target.live)
+      if (active?.view === view) web.send("configure", resume, target.live)
     })
     web.on("did-navigate-in-page", (_, url, isMainFrame) => {
       if (target.live || !isMainFrame || active?.view !== view || !active.last?.ready) return
@@ -297,4 +291,5 @@ async function start() {
   })
   await screen.loadURL(origin)
   restore()
+  return restore
 }

@@ -1,7 +1,7 @@
 import { BrowserWindow } from "electron"
 import { setTimeout as delay } from "node:timers/promises"
-import { biliUrl, episodeKey, type Parsed, type Episode } from "../shared/model"
-import { videoEpisodes, type VideoData } from "./video"
+import { biliUrl, episodeKey, type Parsed, type Episode } from "../shared/model.ts"
+import { videoEpisodes, type VideoData } from "./video.ts"
 
 export const partition = "persist:bilibili"
 

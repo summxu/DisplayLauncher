@@ -1,5 +1,5 @@
 import timers from "node:timers/promises"
-import type { LoginState } from "../shared/model"
+import type { LoginState } from "../shared/model.ts"
 
 const endpoint = "https://passport.bilibili.com/x/passport-login/web/qrcode/"
 

@@ -6,30 +6,17 @@
   "description": "家庭大屏启动器",
   "author": "DisplayLauncher",
   "type": "module",
-  "main": "build/main.mjs",
-  "packageManager": "pnpm@10.30.3",
+  "main": "electron/launcher.cjs",
+  "engines": { "node": ">=24" },
   "scripts": {
-    "dev": "pnpm build && electron .",
-    "build": "react-router build && node scripts/bundle.mjs",
-    "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.ts",
-    "dist": "install-electron && pnpm build && electron-builder --win nsis --x64"
+    "start": "electron .",
+    "stop": "electron . --stop",
+    "test": "node --test tests/*.test.ts"
   },
-  "devDependencies": {
-    "@react-router/dev": "7.18.8",
-    "@react-router/node": "7.18.8",
-    "@types/node": "^24.0.0",
-    "@types/react": "^19.2.0",
-    "@types/react-dom": "^19.2.0",
+  "dependencies": {
     "electron": "45.8.2",
-    "electron-builder": "26.18.0",
-    "esbuild": "^0.27.0",
     "qrcode.react": "4.2.0",
-    "react": "^19.2.3",
-    "react-dom": "^19.2.3",
-    "react-router": "7.18.8",
-    "typescript": "^5.9.3",
-    "vite": "^7.3.0"
-  },
-  "pnpm": { "onlyBuiltDependencies": ["esbuild"] }
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
 }

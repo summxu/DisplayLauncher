@@ -1,16 +1,15 @@
 import { useEffect } from "react"
 
-export const focusItem = (el?: HTMLElement | null) => {
+export const focusItem = (el) => {
   el?.focus({ preventScroll: true })
   el?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" })
 }
 const buttons = () => {
   const scope = document.querySelector(".screen dialog[open]") || document.querySelector(".screen")
-  return [...(scope?.querySelectorAll<HTMLElement>("button:not(:disabled),input") || [])].filter(
-    (el) => el.offsetWidth,
-  )
+  return [...(scope?.querySelectorAll("button:not(:disabled),input") || [])].filter((el) => el.offsetWidth)
 }
-export function focusFirst(key?: string) {
+
+export function focusFirst(key) {
   const all = buttons()
   focusItem(
     all.find((el) => key && el.dataset.key === key) ||
@@ -20,8 +19,8 @@ export function focusFirst(key?: string) {
   )
 }
 
-function move(key: string) {
-  const active = document.activeElement as HTMLElement
+function move(key) {
+  const active = document.activeElement
   if (!active?.closest(".screen")) return focusFirst()
   const vertical = key === "ArrowUp" || key === "ArrowDown"
   const sign = key === "ArrowUp" || key === "ArrowLeft" ? -1 : 1
@@ -43,10 +42,11 @@ function move(key: string) {
   }
   focusItem(target)
 }
-export function useInput(handle: (key: string) => boolean, enabled = true) {
+
+export function useInput(handle, enabled = true) {
   useEffect(() => {
     if (!enabled) return
-    function onKey(e: KeyboardEvent) {
+    function onKey(e) {
       if (e.ctrlKey || e.altKey || e.metaKey) return
       if (e.repeat && !e.key.startsWith("Arrow")) {
         e.preventDefault()
@@ -58,7 +58,7 @@ export function useInput(handle: (key: string) => boolean, enabled = true) {
         move(e.key)
       } else if (e.key === "Enter") {
         e.preventDefault()
-        if (!e.repeat) (document.activeElement as HTMLElement)?.click()
+        if (!e.repeat) document.activeElement?.click()
       }
     }
     window.addEventListener("keydown", onKey)
@@ -77,7 +77,7 @@ export function useInput(handle: (key: string) => boolean, enabled = true) {
         initial = false
         return
       }
-      const keys: Record<number, string> = {
+      const keys = {
         0: "Enter",
         1: "Escape",
         4: "q",
