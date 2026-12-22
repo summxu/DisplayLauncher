@@ -8,7 +8,10 @@ import {
   type Parsed,
   type Settings,
   biliUrl,
-  type CastHistory,
+  latestProgress,
+  playbackSummary,
+  tvStatuses,
+  type TvStatus,
 } from "../shared/model"
 import "./admin.css"
 
@@ -16,13 +19,12 @@ const sections = {
   "": "概览",
   tv: "电视资源",
   games: "游戏资源",
-  casts: "临时投放",
   settings: "启动器设置",
 }
 type Section = keyof typeof sections
-const base = { id: "", name: "", url: "", enabled: true, rank: 0, cover: "" }
-const newTV: TV = { ...base, description: "", episodes: [], kind: "单集" }
-const newGame: Game = { ...base, mode: "exe", args: [], cwd: "" }
+const base = { id: "", name: "", url: "", cover: "" }
+const newTV: TV = { ...base, status: "visible", description: "", episodes: [], kind: "单集" }
+const newGame: Game = { ...base, enabled: true, mode: "exe", args: [], cwd: "" }
 
 async function post<T = unknown>(path: string, value: unknown): Promise<T> {
   const response = await fetch("/api/" + path, {
@@ -140,6 +142,7 @@ function TvEditor({ initial }: { initial: TV }) {
         name: tv.name || result.name,
         cover: tv.cover || result.cover,
         kind: result.kind,
+        needsParse: false,
         description: tv.description || result.description,
         episodes: mergeEpisodes(episodes, result.episodes),
       })
@@ -163,7 +166,7 @@ function TvEditor({ initial }: { initial: TV }) {
         const list = episodes.length
           ? episodes
           : [{ url: tv.url, name: tv.name, cover: tv.cover, duration: 0 }]
-        await post("tv", { ...tv, episodes: list })
+        await post("tv", { ...tv, episodes: list, needsParse: false })
       }}
     >
       <label htmlFor="bili-url">B 站地址</label>
@@ -201,7 +204,10 @@ function TvEditor({ initial }: { initial: TV }) {
             资源类型
             <input value={tv.kind} onChange={(e) => change({ kind: e.target.value })} />
           </label>
-          <Order item={tv} change={change} />
+          <label>
+            资源状态
+            <StatusSelect status={tv.status} change={(status) => change({ status })} />
+          </label>
         </div>
         <h2>选集（{episodes.length}）</h2>
         {episodes.map((ep, index) => (
@@ -265,30 +271,7 @@ function TvEditor({ initial }: { initial: TV }) {
     </Editor>
   )
 }
-function Order({
-  item,
-  change,
-}: {
-  item: { rank: number; enabled: boolean }
-  change: (patch: Partial<typeof item>) => void
-}) {
-  return (
-    <>
-      <label>
-        排序（小值优先）
-        <input type="number" value={item.rank} onChange={(e) => change({ rank: Number(e.target.value) })} />
-      </label>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={item.enabled}
-          onChange={(e) => change({ enabled: e.target.checked })}
-        />
-        启用
-      </label>
-    </>
-  )
-}
+
 function GameEditor({ initial }: { initial: Game }) {
   const [game, set] = useState(initial)
   const [args, update] = useState(game.args.join("\n"))
@@ -342,75 +325,130 @@ function GameEditor({ initial }: { initial: Game }) {
           </label>
         </>
       )}
-      <div className="row">
-        <Order item={game} change={change} />
-      </div>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={game.enabled}
+          onChange={(e) => change({ enabled: e.target.checked })}
+        />
+        启用
+      </label>
     </Editor>
   )
 }
-function Casting({ items }: { items: CastHistory[] }) {
+function StatusSelect({
+  status,
+  change,
+  disabled,
+}: {
+  status: TvStatus
+  change: (status: TvStatus) => void
+  disabled?: boolean
+}) {
+  return (
+    <select
+      aria-label="资源状态"
+      value={status}
+      className={"tv-status " + status}
+      disabled={disabled}
+      onChange={(e) => change(e.target.value as TvStatus)}
+    >
+      {Object.entries(tvStatuses).map(([key, title]) => (
+        <option key={key} value={key}>
+          {title}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+function TvResources({
+  tv,
+  history,
+  remove,
+}: Pick<Catalog, "tv" | "history"> & { remove: (id: string) => void }) {
   const [url, setUrl] = useState("")
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState("")
   const [notice, setNotice] = useState("")
   const [error, setError] = useState("")
-  async function cast(value: string) {
-    setBusy(true)
+  const latest = latestProgress(history)
+  async function run(key: string, action: () => Promise<unknown>, message: string) {
+    setBusy(key)
     setNotice("")
     setError("")
     try {
-      await post("cast", { url: value })
-      if (value === url) setUrl("")
-      setNotice("已发送到大屏")
+      await action()
+      setNotice(message)
     } catch (error) {
       setError(String(error))
     } finally {
-      setBusy(false)
+      setBusy("")
     }
+  }
+  function add(status: "visible" | "temporary") {
+    return run(
+      status,
+      async () => {
+        await post("tv/import", { url, status })
+        setUrl("")
+      },
+      status === "visible" ? "已加入大屏" : "已发送到大屏",
+    )
   }
   return (
     <>
-      <h1>临时投放</h1>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          cast(url)
-        }}
-      >
-        <label htmlFor="cast-url">B 站链接或手机分享文字</label>
-        <textarea
-          id="cast-url"
-          rows={3}
-          required
-          disabled={busy}
-          value={url}
-          placeholder="可直接粘贴包含 b23.tv 短链接的分享内容"
-          onChange={(e) => setUrl(e.target.value)}
-        />
-        <p>多 P 视频和合集可在大屏按 ↓ 选集。播放后仅保存在下方的观看记录中。</p>
-        <button className="primary" disabled={busy || !url.trim()}>
-          {busy ? "正在解析并投放…" : "投到大屏"}
-        </button>
-        {notice && <p role="status">{notice}</p>}
-        {error && <p role="alert">{error}</p>}
-      </form>
-      <section className="casts">
-        <h2>观看记录</h2>
-        {!items.length && <p>暂无投放记录</p>}
-        {items.map((item) => (
-          <div key={item.url} className="row entry">
-            <div>
-              <b>{item.name}</b>
-              <small>{item.url}</small>
-              <small>
-                {new Date(item.updated).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}{" "}
-                · 已看 {Math.round((100 * item.position) / item.duration)}%
-              </small>
+      <div className="row">
+        <h1>电视资源</h1>
+        <Link className="button" to="/admin/tv/new">
+          手动添加
+        </Link>
+      </div>
+
+      <section className="tv-list">
+        {!tv.length && <p>暂无电视资源</p>}
+        {tv.map((show) => {
+          const last = latest.get(show.id)
+          const { label } = playbackSummary(show, last)
+          return (
+            <div key={show.id} className="row entry">
+              {show.cover && <img src={show.cover} alt="" />}
+              <div className="resource-name">
+                <b>{show.name}</b>
+                <small>
+                  {show.episodes.length === 1 ? "单集" : show.episodes.length + " 集"}
+                  {label && " · " + label}
+                  {last &&
+                    " · " +
+                      new Date(last.updated).toLocaleString("zh-CN", {
+                        timeZone: "Asia/Shanghai",
+                        hour12: false,
+                      })}
+                </small>
+              </div>
+              <div className="row tv-actions">
+                <StatusSelect
+                  status={show.status}
+                  disabled={!!busy}
+                  change={(status) =>
+                    run(show.id, () => post("tv/status", { id: show.id, status }), "状态已更新")
+                  }
+                />
+                <button
+                  disabled={!!busy || show.status === "disabled"}
+                  onClick={() => run(show.id, () => post("cast", { id: show.id }), "已发送到大屏")}
+                >
+                  投放
+                </button>
+                <Link className="button" to={"/admin/tv/" + show.id}>
+                  编辑
+                </Link>
+                <button className="remove" disabled={!!busy} onClick={() => remove(show.id)}>
+                  删除
+                </button>
+              </div>
             </div>
-            <button disabled={busy} onClick={() => cast(item.url)}>
-              重新投放
-            </button>
-          </div>
-        ))}
+          )
+        })}
       </section>
     </>
   )
@@ -472,7 +510,7 @@ export default function Admin() {
     window.addEventListener("keydown", back)
     return () => window.removeEventListener("keydown", back)
   }, [id, section, navigate])
-  const { tv, games, casts, settings } = data
+  const { tv, games, history, settings } = data
   const entries = section === "tv" ? tv : games
   async function remove(id: string) {
     if (!confirm("确定删除此条目？")) return
@@ -484,13 +522,12 @@ export default function Admin() {
   }
   function content() {
     if (section === "settings") return <Preferences initial={settings} />
-    if (section === "casts") return <Casting items={casts} />
     if (!section || !(section in sections))
       return (
         <>
           <h1>资源概览</h1>
           <div className="stats">
-            {(["tv", "games", "casts"] as const).map((key) => (
+            {(["tv", "games"] as const).map((key) => (
               <Link key={key} to={"/admin/" + key}>
                 {sections[key]}
                 <strong>{data[key].length}</strong>
@@ -509,6 +546,7 @@ export default function Admin() {
       )
     if (id && id !== "new" && !entries.some((item) => item.id === id)) return <p>资源不存在</p>
     if (id && section === "tv") return <TvEditor initial={tv.find((t) => t.id === id) || newTV} />
+    if (section === "tv") return <TvResources tv={tv} history={history} remove={remove} />
     if (id && section === "games") return <GameEditor initial={games.find((g) => g.id === id) || newGame} />
     return (
       <>
@@ -519,10 +557,9 @@ export default function Admin() {
           </Link>
         </div>
         <section>
-          {!entries.length && <p>暂无{sections[section]}</p>}
-          {entries.map((item) => (
+          {!games.length && <p>暂无{sections[section]}</p>}
+          {games.map((item) => (
             <div className="row entry" key={item.id}>
-              <span>{item.rank}</span>
               {item.cover && <img src={item.cover} alt="" />}
               <b>
                 {item.name} {!item.enabled && "（停用）"}

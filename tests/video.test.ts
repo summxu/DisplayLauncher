@@ -74,7 +74,7 @@ test("旧合集刷新后第一集补全分 P 标题，保留观看进度和手�
   try {
     const first = { ...parsed.episodes[1], url: item.url, name: video.title }
     const custom = { ...parsed.episodes[3], name: "自定义名称" }
-    const show = { ...parsed, ...item, rank: 0, enabled: true, episodes: [first, custom] }
+    const show = { ...parsed, ...item, status: "visible" as const, episodes: [first, custom] }
     db.saveTv(show)
     db.progress({ id: show.id, key: first.key, position: 13, duration: 1179, updated: 1, finished: false })
     db.saveTv({ ...show, episodes: mergeEpisodes(show.episodes, parsed.episodes) })

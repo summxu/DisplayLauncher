@@ -8,7 +8,7 @@ import {
   type TV,
   type Game,
   type LoginState,
-  type Progress,
+  latestProgress,
 } from "../shared/model"
 import { Icon } from "./icons"
 import { useInput, focusFirst, focusItem } from "./input"
@@ -22,7 +22,7 @@ const tabs = [
   ["camera", "监控"],
 ] as const
 
-type Playing = { show: Pick<TV, "id" | "name" | "episodes">; index: number; cast?: boolean }
+type Playing = { show: Pick<TV, "id" | "name" | "episodes">; index: number; start?: number }
 
 function Clock() {
   const [now, setNow] = useState<Date>()
@@ -166,15 +166,7 @@ function Card({
   const [brokenCover, setBrokenCover] = useState("")
   const show = "episodes" in item ? item : undefined
   const cover = item.cover || show?.episodes[0]?.cover
-  const count = show?.episodes.length || 0
-  const duration = show?.episodes[0]?.duration || 0
-  const { percent, index = 0 } = progress || {}
-  const watched =
-    percent === 100
-      ? "已看完"
-      : percent !== undefined
-        ? (count > 1 ? "续播第 " + (index + 1) + " 集 · " : "已看 ") + percent + "%"
-        : ""
+  const watched = progress?.label
   useEffect(() => {
     const el = title.current!
     const observer = new ResizeObserver(() => {
@@ -207,28 +199,12 @@ function Card({
         ) : show ? (
           <Icon name="tv" />
         ) : null}
-        {percent !== undefined && (
-          <span className="watch-track">
-            <span style={{ width: (percent === "<1" ? 0.5 : percent) + "%" }} />
-          </span>
-        )}
+        {watched && <span className="progress-tag">{watched}</span>}
       </span>
       <span className="caption">
         <span ref={title} className="title">
           <span>{item.name}</span>
         </span>
-        {show?.description && <span className="description">{show.description}</span>}
-        {show && (
-          <span className="details">
-            <Icon name={count > 1 ? "collection" : "play"} />
-            {count > 1
-              ? "共 " + count + " 集"
-              : duration
-                ? Math.ceil(duration / 60) + " 分钟"
-                : show.kind || "单集"}
-            {watched && <span className="percent">{watched}</span>}
-          </span>
-        )}
       </span>
     </button>
   )
@@ -243,20 +219,15 @@ export default function Home() {
   const [message, notify] = useState("")
   const [launching, setLaunching] = useState(false)
   const memory = useRef<string>(undefined)
-  const shows = catalog.tv.filter((item) => item.enabled)
+  const shows = catalog.tv.filter((item) => item.status === "visible")
   const games = catalog.games.filter((item) => item.enabled)
-  const history = new Map<string, Progress[]>()
-  for (const entry of catalog.history) {
-    const records = history.get(entry.id)
-    if (records) records.push(entry)
-    else history.set(entry.id, [entry])
-  }
+  const history = latestProgress(catalog.history)
   useEffect(
     () =>
-      window.desktop?.onCast(({ index, ...show }) => {
+      window.desktop?.onCast(({ index, start, ...show }) => {
         setExiting(false)
         setLogin(false)
-        play({ cast: true, index, show })
+        play({ start, index, show })
       }),
     [],
   )
@@ -352,9 +323,9 @@ export default function Home() {
   if (playing)
     return (
       <Player
-        key={playing.show.id + ":" + playing.index}
+        key={playing.show.id + ":" + playing.index + ":" + playing.start}
         {...playing}
-        play={(index) => play({ ...playing, index })}
+        play={(index) => play({ show: playing.show, index })}
         autoplay={catalog.settings.autoplay}
         close={() => play(undefined)}
       />
@@ -408,7 +379,7 @@ export default function Home() {
         {tab === 0 && shows.length > 0 ? (
           <div className="grid">
             {shows.map((show) => {
-              const progress = playbackSummary(show, history.get(show.id) || [])
+              const progress = playbackSummary(show, history.get(show.id))
               return (
                 <Card
                   key={show.id}

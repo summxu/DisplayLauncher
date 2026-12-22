@@ -115,16 +115,7 @@ async function start() {
     if (!active?.last || !active.last.ready) return
     const { position, duration, ended } = active.last
     active.saved = Date.now()
-    const cast = active.target.cast
-    if (cast) {
-      library.saveCast({
-        ...cast,
-        name: cast.name === "临时投放" ? active.last.title || cast.name : cast.name,
-        position,
-        duration,
-        updated: active.saved,
-      })
-    } else library.progress({ ...active.target, position, duration, finished: ended, updated: active.saved })
+    library.progress({ ...active.target, position, duration, finished: ended, updated: active.saved })
   }
   function stop() {
     if (!active) return
@@ -158,20 +149,13 @@ async function start() {
   ipcMain.handle("play", (event, target: Playback) => {
     if (event.sender !== screen) return
     stop()
-    const { tv, settings, history, casts } = library.snapshot()
-    const episode =
-      target.cast ||
-      tv.find((t) => t.enabled && t.id === target.id)?.episodes.find((ep) => ep.key === target.key)
+    const { tv, settings, history } = library.snapshot()
+    const episode = tv
+      .find((t) => t.status !== "disabled" && t.id === target.id)
+      ?.episodes.find((ep) => ep.key === target.key)
     if (!episode) throw Error("选集已失效")
-    let resume = 0
-    if (target.cast) {
-      const previous = casts.find((item) => item.url === episode.url)
-      if (previous && previous.position < previous.duration && !new URL(episode.url).searchParams.has("t"))
-        resume = previous.position
-    } else {
-      const previous = history.find((h) => h.id === target.id && h.key === target.key)
-      if (previous && !previous.finished) resume = previous.position
-    }
+    const previous = history.find((h) => h.id === target.id && h.key === target.key)
+    const resume = target.start ?? (previous && !previous.finished ? previous.position : 0)
     const view = new WebContentsView({
       webPreferences: { partition, preload: join(folder, "media.cjs"), backgroundThrottling: false },
     })

@@ -2,8 +2,6 @@ export type Item = {
   id: string
   name: string
   cover: string
-  rank: number
-  enabled: boolean
   url: string
 }
 export type Episode = {
@@ -13,24 +11,27 @@ export type Episode = {
   cover: string
   duration: number
 }
+export const tvStatuses = { visible: "大屏显示", temporary: "临时投放", disabled: "停用" }
+export type TvStatus = keyof typeof tvStatuses
 export type TV = Item & {
+  status: TvStatus
+  needsParse?: boolean
   kind: string
   description: string
   episodes: Episode[]
 }
 export type Game = Item & {
+  enabled: boolean
   mode: "exe" | "uri"
   args: string[]
   cwd: string
   lastPlayed?: number
 }
 export type Cast = { id: string; url: string; name: string }
-export type CastPlaylist = Pick<TV, "id" | "name" | "episodes"> & { index: number }
-export type CastHistory = Cast & { updated: number; position: number; duration: number }
+export type CastPlaylist = Pick<TV, "id" | "name" | "episodes"> & { index: number; start?: number }
 export type Account = { name: string; avatar: string }
 export type LoginState =
-  | { status: "waiting"; url: string }
-  | { status: "scanned" | "expired" | "error" | "success" }
+  { status: "waiting"; url: string } | { status: "scanned" | "expired" | "error" | "success" }
 export type Progress = {
   id: string
   key: string
@@ -43,7 +44,6 @@ export type Settings = { startup: boolean; bestQuality: boolean; hideDanmaku: bo
 export type Catalog = {
   tv: TV[]
   games: Game[]
-  casts: CastHistory[]
   history: Progress[]
   addresses: string[]
   settings: Settings
@@ -62,7 +62,7 @@ export type MediaState = {
   ended: boolean
   message?: string
 }
-export type Playback = { id: string; key: string; cast?: Cast }
+export type Playback = { id: string; key: string; start?: number }
 export type Control = "toggle" | "seek" | "official" | "back"
 export type Desktop = {
   quit(): void
@@ -89,27 +89,27 @@ export function biliUrl(input: string) {
   return url.href
 }
 
-export function playbackSummary(show: TV, records: Progress[]) {
-  const seen = new Map(records.map((record) => [record.key, record]))
-  const last = records[0]
-  const lastIndex = show.episodes.findIndex((ep) => ep.key === last?.key)
-  let index = Math.max(0, lastIndex)
-  if (last?.finished) index = (index + 1) % show.episodes.length
-  if (!last) return { index, percent: undefined }
-  let watched = 0
-  for (const episode of show.episodes) {
-    const record = seen.get(episode.key)
-    if (record?.finished) watched++
-    else if (record?.duration) watched += Math.min(1, Math.max(0, record.position / record.duration))
+// History is newest first. A finished last episode still reads N/N when replay starts at the beginning.
+export function playbackSummary(show: TV, last?: Progress) {
+  if (!last) return { index: 0, label: "" }
+  const count = show.episodes.length
+  const current = show.episodes.findIndex((episode) => episode.key === last.key)
+  if (current < 0) return { index: 0, label: "" }
+  if (!last.finished && last.position <= 0) return { index: current, label: "" }
+  const next = current + (last.finished ? 1 : 0)
+  if (count > 1) return { index: next % count, label: Math.min(next + 1, count) + "/" + count }
+  if (last.finished) return { index: 0, label: "100%" }
+  if (!last.duration) return { index: 0, label: "" }
+  const percent = (last.position * 100) / last.duration
+  return { index: 0, label: percent < 1 ? "<1%" : Math.min(99, Math.round(percent)) + "%" }
+}
+
+export function latestProgress(history: Progress[]) {
+  const latest = new Map<string, Progress>()
+  for (const entry of history) {
+    if (!latest.has(entry.id)) latest.set(entry.id, entry)
   }
-  const progress = (watched * 100) / show.episodes.length
-  const percent =
-    watched === show.episodes.length
-      ? 100
-      : progress > 0 && progress < 1
-        ? "<1"
-        : Math.min(99, Math.round(progress))
-  return { index, percent }
+  return latest
 }
 
 export function episodeKey(url: string) {
@@ -132,7 +132,8 @@ export function castPlaylist(item: Cast, parsed?: Parsed): CastPlaylist {
   if (index < 0 && /\/bangumi\/play\/ss\d+/i.test(url) && episodes.length) index = 0
   // Keep the original link playable if parsing failed or missed the requested part.
   if (index < 0) return { id, name, index: 0, episodes: [{ key, url, name, duration: 0, cover: "" }] }
-  const start = new URL(url).searchParams.get("t") || new URL(parsed?.resolvedUrl || url).searchParams.get("t")
+  const start =
+    new URL(url).searchParams.get("t") || new URL(parsed?.resolvedUrl || url).searchParams.get("t")
   if (start) {
     const link = new URL(episodes[index].url)
     link.searchParams.set("t", start)

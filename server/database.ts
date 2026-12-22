@@ -7,7 +7,8 @@ import {
   type Episode,
   type Game,
   type Progress,
-  type CastHistory,
+  tvStatuses,
+  type TvStatus,
   type Settings,
 } from "../shared/model.ts"
 
@@ -29,30 +30,73 @@ export function openLibrary(file: string) {
       CREATE TABLE games(id TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE game_history(id TEXT PRIMARY KEY REFERENCES games ON DELETE CASCADE, lastPlayed INTEGER, count INTEGER);
       CREATE TABLE settings(id INTEGER PRIMARY KEY, data TEXT NOT NULL);
-      PRAGMA user_version=1;
+      PRAGMA user_version=3;
       COMMIT;
     `)
   }
 
-  if (db.prepare("PRAGMA user_version").get()?.user_version === 1) {
-    db.exec(`
-      BEGIN;
-      CREATE TABLE cast_history(
-        url TEXT PRIMARY KEY, id TEXT NOT NULL, name TEXT NOT NULL, updated INTEGER, position REAL, duration REAL
-      );
-      PRAGMA user_version=2;
-      COMMIT;
-    `)
-  }
-  function saveCast(item: CastHistory) {
-    db.prepare("INSERT OR REPLACE INTO cast_history VALUES(?,?,?,?,?,?)").run(
-      biliUrl(item.url),
-      item.id,
-      item.name,
-      item.updated,
-      item.position,
-      item.duration,
-    )
+  const version = db.prepare("PRAGMA user_version").get()?.user_version
+  if (version === 1 || version === 2) {
+    if (file !== ":memory:")
+      db.prepare("VACUUM INTO ?").run(file + ".v" + version + "-" + Date.now() + ".bak")
+    db.exec("BEGIN")
+    try {
+      db.exec(`UPDATE tv_resources SET data = json_set(json_remove(data, '$.enabled'), '$.status',
+        CASE WHEN json_extract(data, '$.enabled') = 0 THEN 'disabled' ELSE 'visible' END)`)
+      if (version === 2) {
+        // A single cast could have stored several episodes under one id.
+        const rows = db.prepare("SELECT * FROM cast_history ORDER BY updated DESC").all() as Array<{
+          id: string
+          name: string
+          url: string
+          position: number
+          duration: number
+          updated: number
+        }>
+        const groups = new Map<string, typeof rows>()
+        for (const row of rows) {
+          const previous = groups.get(row.id)
+          if (previous) previous.push(row)
+          else groups.set(row.id, [row])
+        }
+        for (const [oldId, group] of groups) {
+          const id = db.prepare("SELECT 1 FROM tv_resources WHERE id=?").get(oldId) ? randomUUID() : oldId
+          const episodes = new Map<string, Episode>()
+          const history: Progress[] = []
+          for (const { url, name, duration, position, updated } of group) {
+            const key = episodeKey(url)
+            if (episodes.has(key)) continue
+            episodes.set(key, { key, url, name, duration, cover: "" })
+            history.push({
+              id,
+              key,
+              position,
+              duration,
+              updated,
+              finished: duration > 0 && position >= duration,
+            })
+          }
+          const { name, url } = group[0]
+          saveTv({
+            id,
+            name: name.trim() || "临时投放",
+            url,
+            status: "temporary",
+            needsParse: true,
+            kind: episodes.size > 1 ? "合集" : "单集",
+            description: "",
+            cover: "",
+            episodes: [...episodes.values()].reverse(),
+          })
+          for (const entry of history) progress(entry)
+        }
+        db.exec("DROP TABLE cast_history")
+      }
+      db.exec("PRAGMA user_version=3; COMMIT")
+    } catch (error) {
+      db.exec("ROLLBACK")
+      throw error
+    }
   }
 
   const readSettings = (): Settings => {
@@ -64,27 +108,36 @@ export function openLibrary(file: string) {
   function saveSettings(settings: Settings) {
     db.prepare("INSERT OR REPLACE INTO settings VALUES(1,?)").run(JSON.stringify(settings))
   }
-  function snapshot() {
+  function snapshot(screenOnly = false) {
     const tv = db
-      .prepare("SELECT data FROM tv_resources")
+      .prepare(`SELECT json_remove(data, '$.rank') AS data FROM tv_resources
+        LEFT JOIN (SELECT id, MAX(updated) AS lastPlayed FROM watch_history GROUP BY id) USING(id)
+        ORDER BY lastPlayed DESC, tv_resources.rowid ASC`)
       .all()
       .map(({ data }): TV => ({ ...JSON.parse(String(data)), episodes: [] }))
-      .sort((a, b) => a.rank - b.rank)
+      .filter((item) => !screenOnly || item.status === "visible")
     const byId = new Map(tv.map((show) => [show.id, show]))
     for (const row of db.prepare("SELECT id,data FROM tv_episodes ORDER BY idx").all()) {
       byId.get(String(row.id))?.episodes.push(JSON.parse(String(row.data)))
     }
     const games = db
-      .prepare("SELECT data,lastPlayed FROM games LEFT JOIN game_history USING(id)")
+      .prepare(`SELECT json_remove(data, '$.rank') AS data, lastPlayed FROM games
+        LEFT JOIN game_history USING(id) ORDER BY lastPlayed DESC, games.rowid ASC`)
       .all()
       .map(({ data, lastPlayed }): Game => ({ ...JSON.parse(String(data)), lastPlayed }))
-      .sort((a, b) => a.rank - b.rank)
-    const casts = db.prepare("SELECT * FROM cast_history ORDER BY updated DESC").all() as CastHistory[]
     const history = db
       .prepare("SELECT * FROM watch_history ORDER BY updated DESC,rowid DESC")
       .all()
       .map((row) => ({ ...row, finished: Boolean(row.finished) }) as Progress)
-    return { tv, games, casts, history, settings: readSettings() }
+      .filter((entry) => !screenOnly || byId.has(entry.id))
+    return { tv, games, history, settings: readSettings() }
+  }
+  function setTvStatus(id: string, status: TvStatus) {
+    if (!Object.hasOwn(tvStatuses, status)) throw Error("无效的资源状态")
+    const result = db
+      .prepare("UPDATE tv_resources SET data=json_set(data, '$.status', ?) WHERE id=?")
+      .run(status, id)
+    if (!result.changes) throw Error("资源不存在")
   }
   function upsert(table: "tv_resources" | "games", data: { id: string }) {
     db.prepare(`INSERT INTO ${table} VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data`).run(
@@ -94,6 +147,7 @@ export function openLibrary(file: string) {
   }
   function saveTv(input: TV) {
     const { episodes, ...show } = input
+    if (!Object.hasOwn(tvStatuses, show.status)) throw Error("无效的资源状态")
     show.id ||= randomUUID()
     show.url = biliUrl(show.url)
     if (!show.name.trim() || !episodes.length) throw Error("请填写名称，并至少保留一集")
@@ -104,7 +158,7 @@ export function openLibrary(file: string) {
       keys.add(key)
       return { ...item, key, url: biliUrl(item.url) }
     })
-    db.exec("BEGIN")
+    db.exec("SAVEPOINT save_tv")
     try {
       upsert("tv_resources", show)
       const put = db.prepare(`INSERT INTO tv_episodes VALUES(?,?,?,?)
@@ -114,9 +168,9 @@ export function openLibrary(file: string) {
       for (const row of db.prepare("SELECT key FROM tv_episodes WHERE id=?").all(show.id)) {
         if (!keys.has(String(row.key))) remove.run(show.id, row.key)
       }
-      db.exec("COMMIT")
+      db.exec("RELEASE save_tv")
     } catch (error) {
-      db.exec("ROLLBACK")
+      db.exec("ROLLBACK TO save_tv; RELEASE save_tv")
       throw error
     }
     return show.id
@@ -157,7 +211,7 @@ export function openLibrary(file: string) {
     remove,
     readSettings,
     saveSettings,
-    saveCast,
+    setTvStatus,
     close: () => db.close(),
   }
 }
