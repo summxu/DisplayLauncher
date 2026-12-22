@@ -1,31 +1,13 @@
 import { BrowserWindow } from "electron"
 import { setTimeout as delay } from "node:timers/promises"
 import { biliUrl, episodeKey, type Parsed, type Episode } from "../shared/model"
+import { videoEpisodes, type VideoData } from "./video"
 
 export const partition = "persist:bilibili"
 
-type Entry = {
-  bvid?: string
-  title?: string
-  id?: number
-  longTitle?: string
-  cover?: string
-  arc?: { pic: string; duration: number }
-  page?: number
-  part?: string
-  duration?: number
-  first_frame?: string
-}
 type Metadata = {
-  videoData?: {
-    title: string
-    pic: string
-    desc: string
-    bvid: string
-    pages?: Entry[]
-    ugc_season?: { title: string; cover: string; sections: { episodes: Entry[] }[] }
-  }
-  epList?: Entry[]
+  videoData?: VideoData
+  epList?: { id?: number; title?: string; longTitle?: string; cover?: string }[]
 }
 type Season = { title: string; cover: string; evaluate: string; total: number }
 type SeasonData = {
@@ -33,7 +15,7 @@ type SeasonData = {
 }
 
 // This function is serialized into the page. Read only the published video metadata.
-function inspectPage(firstPass: boolean, retries: number) {
+function inspectPage(firstPass: boolean, retries: number, readVideo: typeof videoEpisodes) {
   const meta = (name: string) =>
     document.querySelector<HTMLMetaElement>('meta[property="' + name + '"],meta[name="' + name + '"]')
       ?.content || ""
@@ -54,28 +36,7 @@ function inspectPage(firstPass: boolean, retries: number) {
     document.querySelector("h1")?.textContent?.trim() ||
     meta("og:title") ||
     document.title.split(/[_-]哔哩/)[0]
-  const items = []
-  for (const section of season?.sections || []) {
-    for (const entry of section.episodes || []) {
-      if (entry.bvid)
-        items.push({
-          name: entry.title,
-          url: "https://www.bilibili.com/video/" + entry.bvid + "/",
-          cover: image(entry.arc?.pic),
-          duration: entry.arc?.duration,
-        })
-    }
-  }
-  if (!items.length && video?.bvid) {
-    for (const p of video.pages || []) {
-      items.push({
-        name: p.part,
-        url: "https://www.bilibili.com/video/" + video.bvid + "/?p=" + p.page,
-        cover: image(p.first_frame),
-        duration: p.duration,
-      })
-    }
-  }
+  const items = readVideo(video, image)
   for (const ep of metadata.epList || []) {
     if (ep.id)
       items.push({
@@ -176,7 +137,7 @@ export async function parse(input: string): Promise<Parsed> {
     do {
       await delay(count ? 350 : 1500)
       page = await web.executeJavaScript(
-        "(" + inspectPage.toString() + ")(" + (count === 0) + "," + retries + ")",
+        `(${inspectPage})(${count === 0}, ${retries}, ${videoEpisodes})`,
       )
       retries = page.loading ? retries + 1 : 0
       biliUrl(page.url)
@@ -213,6 +174,7 @@ export async function parse(input: string): Promise<Parsed> {
     }
     return {
       kind,
+      resolvedUrl: page.url,
       name: page.name,
       description: page.description,
       cover: page.cover,

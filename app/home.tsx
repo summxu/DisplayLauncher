@@ -5,7 +5,6 @@ import {
   playbackSummary,
   type Account,
   type Catalog,
-  type Cast,
   type TV,
   type Game,
   type LoginState,
@@ -23,7 +22,7 @@ const tabs = [
   ["camera", "监控"],
 ] as const
 
-type Playing = { show: Pick<TV, "id" | "name" | "episodes">; index: number; cast?: Cast }
+type Playing = { show: Pick<TV, "id" | "name" | "episodes">; index: number; cast?: boolean }
 
 function Clock() {
   const [now, setNow] = useState<Date>()
@@ -205,9 +204,9 @@ function Card({
             draggable={false}
             onError={() => setBrokenCover(cover)}
           />
-        ) : (
-          <Icon name={show ? "tv" : "game"} />
-        )}
+        ) : show ? (
+          <Icon name="tv" />
+        ) : null}
         {percent !== undefined && (
           <span className="watch-track">
             <span style={{ width: (percent === "<1" ? 0.5 : percent) + "%" }} />
@@ -218,7 +217,8 @@ function Card({
         <span ref={title} className="title">
           <span>{item.name}</span>
         </span>
-        {show ? (
+        {show?.description && <span className="description">{show.description}</span>}
+        {show && (
           <span className="details">
             <Icon name={count > 1 ? "collection" : "play"} />
             {count > 1
@@ -227,10 +227,6 @@ function Card({
                 ? Math.ceil(duration / 60) + " 分钟"
                 : show.kind || "单集"}
             {watched && <span className="percent">{watched}</span>}
-          </span>
-        ) : (
-          <span className="game-mark">
-            <Icon name="game" />
           </span>
         )}
       </span>
@@ -257,18 +253,10 @@ export default function Home() {
   }
   useEffect(
     () =>
-      window.desktop?.onCast((cast) => {
+      window.desktop?.onCast(({ index, ...show }) => {
         setExiting(false)
         setLogin(false)
-        play({
-          cast,
-          index: 0,
-          show: {
-            id: cast.id,
-            name: cast.name,
-            episodes: [{ key: cast.id, name: cast.name, url: cast.url, duration: 0, cover: "" }],
-          },
-        })
+        play({ cast: true, index, show })
       }),
     [],
   )
@@ -367,7 +355,7 @@ export default function Home() {
         key={playing.show.id + ":" + playing.index}
         {...playing}
         play={(index) => play({ ...playing, index })}
-        autoplay={!playing.cast && catalog.settings.autoplay}
+        autoplay={catalog.settings.autoplay}
         close={() => play(undefined)}
       />
     )
@@ -443,15 +431,6 @@ export default function Home() {
             {tab < 2 ? (
               <>
                 <h2>还没有{label}资源</h2>
-                <button
-                  data-key="manage"
-                  onClick={() => (window.location.href = "/admin/" + (tab === 0 ? "tv" : "games"))}
-                >
-                  资源管理
-                </button>
-                {catalog.addresses.map((url) => (
-                  <small key={url}>{url}</small>
-                ))}
               </>
             ) : (
               <h2>敬请期待</h2>

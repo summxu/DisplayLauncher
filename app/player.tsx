@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import type { TV, Cast, MediaState } from "../shared/model"
+import type { TV, MediaState } from "../shared/model"
 import { Icon } from "./icons"
 import Dancer from "./dancer"
 import { focusFirst, focusItem, useInput } from "./input"
@@ -12,7 +12,7 @@ function clock(seconds: number) {
 type Props = {
   show: Pick<TV, "name" | "episodes" | "id">
   index: number
-  cast?: Cast
+  cast?: boolean
   play: (index: number) => void
   close: () => void
   autoplay: boolean
@@ -33,7 +33,8 @@ export default function Player({ show, index, cast, play, close, autoplay }: Pro
   const hide = useRef<ReturnType<typeof setTimeout>>(undefined)
   const episode = show.episodes[index]
   const desktop = window.desktop
-  const name = cast ? state.title || cast.name : show.name
+  const singleCast = cast && show.episodes.length === 1
+  const name = singleCast ? state.title || show.name : show.name
   function reveal() {
     setVisible(true)
     clearTimeout(hide.current)
@@ -59,7 +60,11 @@ export default function Player({ show, index, cast, play, close, autoplay }: Pro
       } else setState(status)
     })
     desktop
-      .play({ id: show.id, key: episode.key, cast })
+      .play({
+        id: show.id,
+        key: episode.key,
+        cast: cast ? { id: show.id, name: singleCast ? show.name : episode.name, url: episode.url } : undefined,
+      })
       .then(() => {
         opened = true
       })
@@ -82,7 +87,7 @@ export default function Player({ show, index, cast, play, close, autoplay }: Pro
     if (key === "Escape" || key === "Backspace") {
       if (menu) setMenu(false)
       else close()
-    } else if (key === "ArrowDown" && !cast) setMenu(true)
+    } else if (key === "ArrowDown" && !singleCast) setMenu(true)
     else if (menu) {
       if (key === "ArrowUp") setMenu(false)
       else if (key === "ArrowLeft" || key === "ArrowRight") {
@@ -146,7 +151,7 @@ export default function Player({ show, index, cast, play, close, autoplay }: Pro
           <div className="now-playing">
             <strong>
               {name}
-              {!cast && name !== episode.name && " · " + episode.name}
+              {!singleCast && name !== episode.name && " · " + episode.name}
             </strong>
             {state.quality && <span className="quality">{state.quality}</span>}
           </div>
@@ -184,7 +189,7 @@ export default function Player({ show, index, cast, play, close, autoplay }: Pro
                   onChange={(e) => desktop?.control("seek", Number(e.target.value))}
                 />
                 {clock(state.duration)}
-                {!cast && <button onClick={() => setMenu(!menu)}>{menu ? "收起" : "↓ 选集"}</button>}
+                {!singleCast && <button onClick={() => setMenu(!menu)}>{menu ? "收起" : "↓ 选集"}</button>}
               </div>
             )}
           </div>

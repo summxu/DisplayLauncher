@@ -176,7 +176,14 @@
 .grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1.65vw 1.45vw;
+  gap: 1.35vw 1.45vw;
+}
+.game .grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(16vh, 28vw), 1fr));
+  gap: 1.3vw 1vw;
+}
+.game .card {
+  border-radius: 0.72vw;
 }
 @media (max-aspect-ratio: 4/3) {
   .grid {
@@ -218,7 +225,7 @@
   display: grid;
   place-items: center;
   width: 100%;
-  aspect-ratio: 16/9;
+  aspect-ratio: 3/2;
   overflow: hidden;
   background:
     radial-gradient(circle at 80% 0%, #ffffff21, transparent 50%),
@@ -240,6 +247,7 @@
 }
 .watch-track {
   position: absolute;
+  z-index: 1;
   inset: auto 0 0;
   height: max(3px, 0.25vw);
   background: #07121db3;
@@ -253,8 +261,11 @@
   box-shadow: 0 0 0.55vw #52cfff77;
 }
 .caption {
-  display: block;
-  padding: 0.85vw 1.05vw 0.92vw;
+  position: absolute;
+  inset: auto 0 0;
+  padding: 3.8vw 1vw 0.9vw;
+  background: linear-gradient(transparent, #030c1dd9 55%, #030c1df7);
+  text-shadow: 0 0.1vw 0.25vw #000b;
 }
 .title {
   display: block;
@@ -266,6 +277,15 @@
   font-weight: 600;
   letter-spacing: 0.015em;
 }
+.description {
+  display: block;
+  margin-top: 0.17vw;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.89vw;
+  color: #d7e1ef;
+}
 .details {
   display: flex;
   align-items: center;
@@ -273,7 +293,7 @@
   margin-top: 0.44vw;
   font-size: 0.94vw;
   font-variant-numeric: tabular-nums;
-  color: #b5c8e3;
+  color: #c3d6ef;
 }
 .details svg {
   width: 1.12em;
@@ -287,21 +307,11 @@
   aspect-ratio: 2/3;
 }
 .game .caption {
-  position: absolute;
-  inset: auto 0 0;
   background: linear-gradient(transparent, #0d0926d9 68%, #0d0926fa);
-  display: flex;
-  align-items: center;
-  gap: 0.75vw;
-  padding: 5vw 1.25vw 1.35vw;
+  padding: 2.7vw 0.65vw 0.72vw;
 }
 .game .title {
-  font-size: 1.42vw;
-  text-shadow: 0 0.12vw 0.3vw #0009;
-}
-.game-mark {
-  margin-left: auto;
-  color: var(--highlight);
+  font-size: 1.08vw;
 }
 .card:focus .title span {
   display: block;
@@ -436,7 +446,7 @@
   margin: 0 -0.5vw 0.8vw;
 }
 .episodes button {
-  flex: 0 0 15vw;
+  flex: 0 0 18vw;
   min-width: 0;
   background: #17253bee;
   text-align: left;
@@ -454,10 +464,13 @@
   opacity: 0.8;
 }
 .episodes span {
-  display: block;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  text-wrap: balance;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   overflow: hidden;
-  text-overflow: ellipsis;
   margin-top: 0.35vw;
 }
 .timeline {

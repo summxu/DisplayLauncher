@@ -9,7 +9,7 @@ import {
   biliUrl,
   episodeKey,
   type Account,
-  type Cast,
+  type CastPlaylist,
   type Control,
   type MediaState,
   type Playback,
@@ -54,7 +54,7 @@ async function start() {
     library.saveSettings(value)
   }
   updateSettings(library.readSettings())
-  let pendingCast: Cast | undefined
+  let pendingCast: CastPlaylist | undefined
   let listening = false
   const server = await serve(
     port,
@@ -119,7 +119,7 @@ async function start() {
     if (cast) {
       library.saveCast({
         ...cast,
-        name: active.last.title || cast.name,
+        name: cast.name === "临时投放" ? active.last.title || cast.name : cast.name,
         position,
         duration,
         updated: active.saved,
@@ -158,12 +158,20 @@ async function start() {
   ipcMain.handle("play", (event, target: Playback) => {
     if (event.sender !== screen) return
     stop()
-    const { tv, settings, history } = library.snapshot()
+    const { tv, settings, history, casts } = library.snapshot()
     const episode =
       target.cast ||
       tv.find((t) => t.enabled && t.id === target.id)?.episodes.find((ep) => ep.key === target.key)
     if (!episode) throw Error("选集已失效")
-    const previous = history.find((h) => h.id === target.id && h.key === target.key)
+    let resume = 0
+    if (target.cast) {
+      const previous = casts.find((item) => item.url === episode.url)
+      if (previous && previous.position < previous.duration && !new URL(episode.url).searchParams.has("t"))
+        resume = previous.position
+    } else {
+      const previous = history.find((h) => h.id === target.id && h.key === target.key)
+      if (previous && !previous.finished) resume = previous.position
+    }
     const view = new WebContentsView({
       webPreferences: { partition, preload: join(folder, "media.cjs"), backgroundThrottling: false },
     })
@@ -192,8 +200,7 @@ async function start() {
       }
     })
     web.on("dom-ready", () => {
-      if (active?.view === view)
-        web.send("configure", settings, target.cast || previous?.finished ? 0 : previous?.position || 0)
+      if (active?.view === view) web.send("configure", settings, resume)
     })
     web.on("did-navigate-in-page", (_, url, isMainFrame) => {
       if (!isMainFrame || active?.view !== view || !active.last?.ready) return

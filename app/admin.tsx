@@ -386,9 +386,9 @@ function Casting({ items }: { items: CastHistory[] }) {
           placeholder="可直接粘贴包含 b23.tv 短链接的分享内容"
           onChange={(e) => setUrl(e.target.value)}
         />
-        <p>播放后仅保存在下方的观看记录中。</p>
+        <p>多 P 视频和合集可在大屏按 ↓ 选集。播放后仅保存在下方的观看记录中。</p>
         <button className="primary" disabled={busy || !url.trim()}>
-          投到大屏
+          {busy ? "正在解析并投放…" : "投到大屏"}
         </button>
         {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}

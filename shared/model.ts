@@ -25,6 +25,7 @@ export type Game = Item & {
   lastPlayed?: number
 }
 export type Cast = { id: string; url: string; name: string }
+export type CastPlaylist = Pick<TV, "id" | "name" | "episodes"> & { index: number }
 export type CastHistory = Cast & { updated: number; position: number; duration: number }
 export type Account = { name: string; avatar: string }
 export type LoginState =
@@ -47,7 +48,10 @@ export type Catalog = {
   addresses: string[]
   settings: Settings
 }
-export type Parsed = Pick<TV, "name" | "cover" | "description" | "kind" | "episodes"> & { warning?: string }
+export type Parsed = Pick<TV, "name" | "cover" | "description" | "kind" | "episodes"> & {
+  resolvedUrl?: string
+  warning?: string
+}
 export type MediaState = {
   position: number
   duration: number
@@ -64,7 +68,7 @@ export type Desktop = {
   quit(): void
   login(callback: (state: LoginState) => void): () => void
   account(): Promise<Account | null>
-  onCast(callback: (item: Cast) => void): () => void
+  onCast(callback: (item: CastPlaylist) => void): () => void
   game(id: string): Promise<void>
   play(target: Playback): Promise<void>
   control(command: Control, value?: number): void
@@ -116,12 +120,36 @@ export function episodeKey(url: string) {
   return video ? video[1] + ":" + (Number(link.searchParams.get("p")) || 1) : link.href
 }
 
+export function castPlaylist(item: Cast, parsed?: Parsed): CastPlaylist {
+  const { id, url, name } = item
+  const key = episodeKey(url)
+  const episodes = parsed?.episodes.slice() || []
+  let index = episodes.findIndex((ep) => ep.key === key)
+  if (index < 0 && parsed?.resolvedUrl) {
+    const resolved = episodeKey(parsed.resolvedUrl)
+    index = episodes.findIndex((ep) => ep.key === resolved)
+  }
+  if (index < 0 && /\/bangumi\/play\/ss\d+/i.test(url) && episodes.length) index = 0
+  // Keep the original link playable if parsing failed or missed the requested part.
+  if (index < 0) return { id, name, index: 0, episodes: [{ key, url, name, duration: 0, cover: "" }] }
+  const start = new URL(url).searchParams.get("t") || new URL(parsed?.resolvedUrl || url).searchParams.get("t")
+  if (start) {
+    const link = new URL(episodes[index].url)
+    link.searchParams.set("t", start)
+    episodes[index] = { ...episodes[index], url: link.href }
+  }
+  return { id, name: parsed?.name || name, episodes, index }
+}
+
 export function mergeEpisodes(previous: Episode[], incoming: Episode[]) {
   const mapped = new Map(previous.map((item) => [item.key, item]))
   const next = incoming.map((item) => {
     const old = mapped.get(item.key)
     mapped.delete(item.key)
-    return old ? { ...item, name: old.name, cover: old.cover || item.cover } : item
+    if (!old) return item
+    // Older collections saved a whole multi-part video under its first part's key.
+    const expanded = !/[?&]p=/.test(old.url) && item.name.startsWith(old.name + " · ")
+    return { ...item, name: expanded ? item.name : old.name, cover: old.cover || item.cover }
   })
   return next.concat([...mapped.values()])
 }
