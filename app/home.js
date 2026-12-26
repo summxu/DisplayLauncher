@@ -23,7 +23,7 @@ function Clock() {
 }
 
 const platforms = { bilibili: "哔哩哔哩", youku: "优酷" }
-function LoginDialog({ platform, close }) {
+function LoginDialog({ platform, onSuccess, close }) {
   const dialog = useRef(null)
   const retry = useRef(null)
   const [attempt, setAttempt] = useState(0)
@@ -35,9 +35,12 @@ function LoginDialog({ platform, close }) {
   }, [])
   useEffect(() => window.desktop?.login(platform, setState), [attempt, platform])
   useEffect(() => {
-    if (state?.status === "success" || state?.status === "cancelled") close()
+    if (state?.status === "success") {
+      if (state.account) onSuccess(state.account)
+      close()
+    } else if (state?.status === "cancelled") close()
     else retry.current?.focus()
-  }, [state, close])
+  }, [state, close, onSuccess])
   const failed = state?.status === "expired" || state?.status === "error"
   return h(
     "dialog",
@@ -117,7 +120,8 @@ function Profile({ platform, login, open }) {
           // Keep the previous avatar on temporary network errors.
         })
     }
-    refresh()
+    // A completed Youku login already returned the account from the active page.
+    if (!account) refresh()
     window.addEventListener("focus", refresh)
     const timer = setInterval(refresh, platform === "youku" ? 600000 : 60000)
     return () => {
@@ -140,7 +144,7 @@ function Profile({ platform, login, open }) {
       className: "login",
       "data-key": platform,
       "aria-haspopup": "dialog",
-      onClick: open,
+      onClick: () => open({ platform, onSuccess: setAccount }),
       "aria-label": "登录" + platforms[platform],
     },
     h("span", null, platform === "youku" ? "优酷" : "bilibili"),
@@ -366,8 +370,8 @@ export default function Home({ catalog }) {
         null,
         h(Clock, null),
         Object.keys(platforms).map((platform) => h(Profile, {
-          key: platform, platform, login: login === platform,
-          open: () => (window.desktop ? setLogin(platform) : notify("请在大屏上登录")),
+          key: platform, platform, login: login?.platform === platform,
+          open: (request) => (window.desktop ? setLogin(request) : notify("请在大屏上登录")),
         })),
       ),
     ),
@@ -421,6 +425,6 @@ export default function Home({ catalog }) {
               ),
     ),
     message && h("p", { className: "toast" }, message),
-    login && h(LoginDialog, { platform: login, close: () => setLogin(false) }),
+    login && h(LoginDialog, { ...login, close: () => setLogin(false) }),
   )
 }

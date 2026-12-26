@@ -1,18 +1,12 @@
 import { BrowserWindow, type BaseWindow } from "electron"
+import { once } from "node:events"
 import { setTimeout as delay } from "node:timers/promises"
 import { youkuPartition } from "./parse.ts"
+import { readYoukuProfile, youkuLoginStep } from "./youku-profile.ts"
 import type { Account, LoginState } from "../shared/model.ts"
 
-function readProfile(open: boolean) {
-  const avatar = document.querySelector<HTMLElement>(".crmusercenter_avatar")
-  if (!avatar) return
-  if (/登录/.test(avatar.innerText)) {
-    if (open) avatar.click()
-    return null
-  }
-  const img = avatar.querySelector("img")
-  if (img?.src.startsWith("https:") && img.complete && img.naturalWidth)
-    return { name: avatar.title || img.alt || "优酷", avatar: img.src }
+function profile(web: Electron.WebContents, open = false): Promise<Account | null | undefined> {
+  return web.executeJavaScript('(' + readYoukuProfile + ')(document, ' + open + ')')
 }
 
 // Keep the official login form running. Only the image shown by Youku is sent to the local screen.
@@ -39,7 +33,8 @@ async function openHome(parent: BaseWindow, signal: AbortSignal) {
     if (key.type === "keyDown" && key.key === "Escape") close()
   })
   try {
-    await web.loadURL("https://www.youku.com/")
+    // Read the header without waiting for unrelated homepage media to finish loading.
+    await Promise.race([once(web, "dom-ready", { signal }), web.loadURL("https://www.youku.com/")])
     return view
   } catch (error) {
     close()
@@ -52,11 +47,11 @@ export async function youkuAccount(parent: BaseWindow): Promise<Account | null> 
   const timeout = setTimeout(() => controller.abort(), 18000)
   try {
     const view = await openHome(parent, controller.signal)
-    await delay(1500)
-    for (let i = 0; i < 6; i++) {
-      const result = await view.webContents.executeJavaScript('(' + readProfile + ')(false)')
-      if (result !== undefined) return result
+    // The initial HTML can still show the signed-out button until the account request finishes.
+    for (let i = 0; i < 10; i++) {
       await delay(500)
+      const result = await profile(view.webContents)
+      if (result || (result === null && i === 9)) return result
     }
     throw Error("优酷登录状态暂不可用")
   } finally {
@@ -88,17 +83,18 @@ export async function youkuLogin(
     while (!lifetime.aborted && !view.isDestroyed()) {
       await delay(650, undefined, { signal: lifetime })
       if (view.isDestroyed()) break
+      const canOpen = !opened && !web.isLoadingMainFrame()
+      const account = await profile(web, canOpen)
+      if (account) return update({ status: "success", account })
       if (web.isLoadingMainFrame()) continue
-      const account = await web.executeJavaScript('(' + readProfile + ')(' + !opened + ')')
-      if (account) return update({ status: "success" })
-      if (account === null) opened = true
+      if (canOpen && account === null) opened = true
       const frame = web.mainFrame.framesInSubtree.find((f) => f.url.startsWith("https://cnpassport.youku.com/"))
       const result = await frame?.executeJavaScript('(' + readLogin + ')()').catch(() => undefined)
-      if (result === "expired") return update({ status: "expired" })
-      if (result) missingSince = 0
+      if (result || view.isVisible()) missingSince = 0
       else if (!missingSince) missingSince = Date.now()
-      if (result === "verification" || /请验证|安全验证/.test(web.getTitle()) ||
-          (!result && Date.now() - missingSince > (last ? 4000 : 12000))) {
+      const step = youkuLoginStep(result, web.getTitle(), missingSince ? Date.now() - missingSince : 0)
+      if (step === "error" || step === "expired") return update({ status: step })
+      if (step === "verification") {
         if (!view.isVisible()) {
           update({ status: "verification" })
           show()

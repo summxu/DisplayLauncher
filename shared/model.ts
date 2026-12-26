@@ -41,7 +41,8 @@ export type Platform = "bilibili" | "youku"
 export type LoginState =
   | { status: "waiting"; url: string }
   | { status: "waiting"; image: string }
-  | { status: "scanned" | "expired" | "error" | "success" | "cancelled" | "verification" }
+  | { status: "success"; account?: Account }
+  | { status: "scanned" | "expired" | "error" | "cancelled" | "verification" }
 export type Progress = {
   id: string
   key: string
