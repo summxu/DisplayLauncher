@@ -84,20 +84,35 @@ export async function serve(
 
   async function cover(input: string): Promise<string> {
     if (!input || input.startsWith("/covers/")) return input
+    let referer = "https://www.bilibili.com/"
     if (!/^data:image\/(png|jpeg|webp|gif|avif);base64,/.test(input)) {
       const link = new URL(input)
-      if (link.protocol !== "https:" || !/(^|\.)hdslb\.com$|(^|\.)biliimg\.com$/.test(link.hostname))
-        throw Error("请上传图片或使用 B 站封面")
+      if (link.protocol !== "https:" || link.port || link.username || link.password)
+        throw Error("请上传图片或使用视频平台封面")
+      if (/(^|\.)ykimg\.com$/.test(link.hostname) || link.hostname === "img.alicdn.com")
+        referer = "https://v.youku.com/"
+      else if (!/(^|\.)(hdslb|biliimg)\.com$/.test(link.hostname))
+        throw Error("请上传图片或使用哔哩哔哩、优酷封面")
     }
     const result = await fetch(input, {
       signal: AbortSignal.timeout(12000),
-      headers: { Referer: "https://www.bilibili.com/" },
+      redirect: "error",
+      headers: { Referer: referer },
+    }).catch((error) => {
+      // The Youku image CDN can be temporarily unavailable even when the player works.
+      // Keep the validated cover URL and retry local caching on the next save.
+      if (referer === "https://v.youku.com/") return null
+      throw error
     })
+    if (!result) return input
     const type = result.headers.get("content-type")?.split(";")[0]
     const ext = Object.keys(mime).find(
       (key) => mime[key] === type && type.startsWith("image/") && key !== "svg",
     )
-    if (!result.ok || !ext) throw Error("封面下载失败，请上传图片")
+    if (!result.ok || !ext) {
+      if (referer === "https://v.youku.com/") return input
+      throw Error("封面下载失败，请上传图片")
+    }
     const buffer = Buffer.from(await result.arrayBuffer())
     const file = createHash("sha256").update(buffer).digest("hex") + "." + ext
     await mkdir(join(root, "covers"), { recursive: true })

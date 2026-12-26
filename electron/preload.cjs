@@ -1,16 +1,17 @@
 const { contextBridge, ipcRenderer } = require("electron")
 const desktop = {
   quit: () => ipcRenderer.send("quit"),
-  login(callback) {
-    const listener = (_, state) => callback(state)
+  login(platform, callback) {
+    const listener = (_, source, state) => { if (source === platform) callback(state) }
     ipcRenderer.on("login-state", listener)
-    ipcRenderer.send("login")
+    ipcRenderer.send("login", platform)
     return () => {
       ipcRenderer.removeListener("login-state", listener)
       ipcRenderer.send("cancel-login")
     }
   },
-  account: () => ipcRenderer.invoke("account"),
+  officialLogin: () => ipcRenderer.send("official-login"),
+  account: (platform) => ipcRenderer.invoke("account", platform),
   onCast(callback) {
     const listener = (_, item) => callback(item)
     ipcRenderer.on("cast", listener)

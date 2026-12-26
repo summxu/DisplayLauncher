@@ -1,7 +1,7 @@
 import { createElement as h, Fragment, useEffect, useState } from "react"
 import {
   mergeEpisodes,
-  biliUrl,
+  tvLink,
   latestProgress,
   liveStatuses,
   playbackSummary,
@@ -121,7 +121,7 @@ function TvEditor({ initial }) {
     try {
       const result = await post("parse", { url: tv.url })
       change({
-        url: biliUrl(tv.url),
+        url: tvLink(tv.url).url,
         name: tv.name || result.name,
         cover: tv.cover || result.cover,
         kind: result.kind,
@@ -153,15 +153,15 @@ function TvEditor({ initial }) {
         await post("tv", { ...tv, episodes: list, needsParse: false })
       },
     },
-    h("label", { htmlFor: "bili-url" }, "B 站地址"),
+    h("label", { htmlFor: "tv-url" }, "视频地址"),
     h(
       "div",
       { className: "row" },
       h("input", {
-        id: "bili-url",
+        id: "tv-url",
         type: "text",
         required: true,
-        placeholder: "粘贴 B 站链接或手机分享文字",
+        placeholder: "粘贴哔哩哔哩或优酷视频链接、手机分享文字",
         value: tv.url,
         disabled: busy,
         onChange: (e) => change({ url: e.target.value }),
@@ -172,6 +172,7 @@ function TvEditor({ initial }) {
         busy ? "解析中…" : tv.id ? "刷新选集" : "解析",
       ),
     ),
+    busy && h("p", { role: "status" }, "正在读取视频信息，如大屏提示验证，请按页面提示完成。"),
     notice && h("p", { role: "status" }, notice),
     h(
       "fieldset",
@@ -413,7 +414,7 @@ function TvResources({ tv, history, remove }) {
         return h(
           "div",
           { key: show.id, className: "row entry" },
-          show.cover && h("img", { src: show.cover, alt: "" }),
+          show.cover && h("img", { src: show.cover, referrerPolicy: "no-referrer", alt: "" }),
           h(
             "div",
             { className: "resource-name" },

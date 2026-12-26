@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { biliUrl, castPlaylist, episodeKey, mergeEpisodes, type Parsed, type TV } from "../shared/model.ts"
+import { tvLink, castPlaylist, episodeKey, mergeEpisodes, type Parsed, type TV } from "../shared/model.ts"
 import type { Library } from "./database.ts"
 
 // One link entry point for both saving to the home screen and playing immediately.
@@ -11,15 +11,8 @@ export async function importTv(
   cover: (url: string) => Promise<string>,
   refreshId?: string,
 ) {
-  const url = biliUrl(input)
+  const { url } = tvLink(input)
   const link = new URL(url)
-  if (
-    !link.hostname.endsWith("b23.tv") &&
-    !/^\/(video\/(BV[\da-zA-Z]+|av\d+)|bangumi\/play\/(ss|ep)\d+|s\/video\/BV[\da-zA-Z]+)/i.test(
-      link.pathname,
-    )
-  )
-    throw Error("请使用 B 站视频、番剧或分享短链接")
 
   const parsed = await parse(url).catch((error) => {
     if (status === "visible" && !refreshId) throw error

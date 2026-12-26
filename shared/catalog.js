@@ -16,6 +16,34 @@ export function biliUrl(input) {
   return url.href
 }
 
+// Show links resolve to a specific video on Youku. Keep the show URL for future refreshes.
+export function tvLink(input) {
+  const match = input.match(/https?:\/\/(?:[\w-]+\.)*(?:bilibili\.com|b23\.tv|youku\.com)\/[a-z0-9_~./?&=%+#:-]+/i)
+  if (match) {
+    const url = new URL(match[0].replace(/[.:]+$/, ""))
+    url.protocol = "https:"
+    if (url.hostname.endsWith(".youku.com")) {
+      const video = url.pathname.match(/^\/(?:v_show|video)\/id_([\w-]+(?:=|%3D){0,2})\.html\/?$/i)
+      const series = /^\/alipay_video\/id_[\w-]+\.html\/?$/i.test(url.pathname)
+      const share = url.hostname === "t.youku.com" && /^\/yepage\/yepage\/.+/.test(url.pathname)
+      if ((["v.youku.com", "m.youku.com"].includes(url.hostname) && (video || series)) || share) {
+        const id = video ? decodeURIComponent(video[1]) : undefined
+        if (id) {
+          url.hostname = "v.youku.com"
+          url.pathname = "/v_show/id_" + id + ".html"
+        }
+        url.searchParams.delete("spm")
+        return { platform: "youku", url: url.href, id }
+      }
+    } else if (url.hostname === "b23.tv" ||
+      (url.hostname.endsWith(".bilibili.com") || url.hostname === "bilibili.com") &&
+      /^\/(video\/(BV[\da-zA-Z]+|av\d+)|bangumi\/play\/(ss|ep)\d+|s\/video\/BV[\da-zA-Z]+)/i.test(url.pathname)) {
+      return { platform: "bilibili", url: biliUrl(url.href) }
+    }
+  }
+  throw Error("请粘贴哔哩哔哩或优酷的视频链接或分享文字")
+}
+
 // History is newest first. A finished last episode still reads N/N when replay starts at the beginning.
 /** @param {import("./model.ts").TV} show @param {import("./model.ts").Progress} [last] */
 export function playbackSummary(show, last) {
@@ -42,7 +70,9 @@ export function latestProgress(history) {
 }
 
 export function episodeKey(url) {
-  const link = new URL(biliUrl(url))
+  const source = tvLink(url)
+  if (source.platform === "youku") return source.id ? "youku:" + source.id : source.url
+  const link = new URL(source.url)
   const episode = link.pathname.match(/\/play\/(ep\d+)/i)
   if (episode) return episode[1]
   const video = link.pathname.match(/\/video\/(BV[\da-zA-Z]+|av\d+)/i)

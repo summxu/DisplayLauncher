@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite"
 import { randomUUID } from "node:crypto"
 import {
-  biliUrl,
+  tvLink,
   episodeKey,
   type TV,
   type Episode,
@@ -167,14 +167,14 @@ export function openLibrary(file: string) {
     const { episodes, ...show } = input
     if (!Object.hasOwn(tvStatuses, show.status)) throw Error("无效的资源状态")
     show.id ||= randomUUID()
-    show.url = biliUrl(show.url)
+    show.url = tvLink(show.url).url
     if (!show.name.trim() || !episodes.length) throw Error("请填写名称，并至少保留一集")
     const keys = new Set<string>()
     const rows = episodes.map((item): Episode => {
       const key = episodeKey(item.url)
       if (keys.has(key)) throw Error("选集地址重复，请检查：" + item.name)
       keys.add(key)
-      return { ...item, key, url: biliUrl(item.url) }
+      return { ...item, key, url: tvLink(item.url).url }
     })
     db.exec("SAVEPOINT save_tv")
     try {

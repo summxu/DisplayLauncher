@@ -12,6 +12,14 @@ test("大屏和资源管理直接加载生产页面，已删除的设置页面�
     library.close()
   })
   const request = (path: string, init?: RequestInit) => fetch("http://127.0.0.1:" + server.port + path, init)
+  const home = await (await request("/")).text()
+  assert.match(home, /aria-label="登录哔哩哔哩"/)
+  assert.match(home, /aria-label="登录优酷"/)
+  const editor = await (await request("/admin/tv/new")).text()
+  assert.match(editor, /视频地址/)
+  assert.match(editor, /粘贴哔哩哔哩或优酷视频链接/)
+  assert.equal(editor.match(/id="tv-url"/g)?.length, 1)
+  assert.doesNotMatch(editor, /B 站地址/)
   for (const [path, title] of [
     ["/", "去登录"],
     ["/admin", "资源概览"],

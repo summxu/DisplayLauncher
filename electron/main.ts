@@ -3,11 +3,15 @@ import { join, dirname } from "node:path"
 import { spawn } from "node:child_process"
 import { openLibrary } from "../server/database.ts"
 import { serve } from "../server/http.ts"
-import { parse, partition } from "./parse.ts"
+import { parse, partition, youkuPartition } from "./parse.ts"
+import { youkuLogin, youkuAccount } from "./youku-login.ts"
 import { login } from "./login.ts"
 import { bestQuality, type Quality } from "./quality.ts"
 import {
   biliUrl,
+  tvLink,
+  type LoginState,
+  type Platform,
   episodeKey,
   type Account,
   type CastPlaylist,
@@ -76,12 +80,15 @@ export async function start() {
     listening = true
     deliverCast()
   })
-  ipcMain.handle("account", (event) => (event.sender === screen ? account() : null))
+  ipcMain.handle("account", (event, platform: Platform) => {
+    if (event.sender !== screen || event.senderFrame !== screen.mainFrame) return null
+    return platform === "youku" ? youkuAccount(win) : account()
+  })
   screen.setWindowOpenHandler(() => ({ action: "deny" }))
   screen.on("will-navigate", (event, url) => {
     if (new URL(url).origin !== origin) event.preventDefault()
   })
-  let active: { view: WebContentsView; target: Playback; last?: MediaState; saved: number } | undefined
+  let active: { view: WebContentsView; target: Playback; last?: MediaState; saved: number; external?: string } | undefined
   const resize = () => {
     const [width, height] = win.getContentSize()
     const bounds = { x: 0, y: 0, width, height }
@@ -101,7 +108,7 @@ export async function start() {
   globalShortcut.register("Control+Alt+Home", restore)
   const broadcast = (state: MediaState) => screen.send("status", state)
   function flush() {
-    if (!active?.last || !active.last.ready || active.target.live) return
+    if (!active?.last || !active.last.ready || active.last.preview || active.target.live) return
     const { position, duration, ended } = active.last
     active.saved = Date.now()
     library.progress({ ...active.target, position, duration, finished: ended, updated: active.saved })
@@ -147,14 +154,16 @@ export async function start() {
           .find((t) => t.status !== "disabled" && t.id === target.id)
           ?.episodes.find((ep) => ep.key === target.key)
     if (!episode) throw Error(target.live ? "直播间已删除" : "选集已失效")
+    const link = target.live ? { url: biliUrl(episode.url), platform: "bilibili" } : tvLink(episode.url)
+    const youku = link.platform === "youku"
     const previous = history.find((h) => h.id === target.id && h.key === target.key)
     const resume = target.live
       ? 0
       : (target.start ?? (previous && !previous.finished ? previous.position : 0))
     const view = new WebContentsView({
       webPreferences: {
-        partition,
-        preload: join(folder, "media.cjs"),
+        partition: youku ? youkuPartition : partition,
+        preload: join(folder, youku ? "youku-media.cjs" : "media.cjs"),
         backgroundThrottling: false,
         devTools: false,
       },
@@ -164,13 +173,13 @@ export async function start() {
       const best = bestQuality(choices, rejected)
       return best ? choices.indexOf(best) : -1
     })
-    if (!target.live) {
+    if (!target.live && !youku) {
       const vip = account()
         .then((user) => !!user?.vip)
         .catch(() => false)
       web.ipc.handle("quality-vip", () => vip)
     }
-    active = { view, target, saved: 0 }
+    active = { view, target, saved: 0, external: youku ? link.url : undefined }
     web.setAudioMuted(true)
     view.setBackgroundColor("#000000")
     win.contentView.addChildView(view, 0)
@@ -194,13 +203,17 @@ export async function start() {
       }
     })
     web.on("dom-ready", () => {
-      if (active?.view === view) web.send("configure", resume, target.live)
+      if (active?.view !== view) return
+      if (youku && !ui.getVisible()) web.send("command", "official")
+      web.send("configure", resume, target.live, target.key)
     })
     web.on("did-navigate-in-page", (_, url, isMainFrame) => {
-      if (target.live || !isMainFrame || active?.view !== view || !active.last?.ready) return
+      if (youku || target.live || !isMainFrame || active?.view !== view || !active.last?.ready) return
       const last = active.last
       if (last.duration - last.position > 1 || !url.startsWith("https://www.bilibili.com/")) return
-      if (episodeKey(url) !== target.key) updateMedia({ ...last, position: last.duration, ended: true })
+      if (/^https:\/\/www\.bilibili\.com\/(video\/(BV\w+|av\d+)|bangumi\/play\/(ss|ep)\d+)/i.test(url) &&
+          episodeKey(url) !== target.key)
+        updateMedia({ ...last, position: last.duration, ended: true })
     })
     const problem = (message: string) => {
       if (active?.view === view && !active.last?.ready)
@@ -214,15 +227,29 @@ export async function start() {
           ready: false,
         })
     }
-    web.loadURL(biliUrl(episode.url)).catch(() => problem("网页加载失败，请检查网络或返回重试"))
+    web.loadURL(link.url).catch(() => problem("网页加载失败，请检查网络或返回重试"))
   })
   ipcMain.on("media-state", (event, state: MediaState) => {
-    if (event.sender === active?.view.webContents) updateMedia(state)
+    if (!active || event.sender !== active.view.webContents) return
+    if (state.ad) {
+      active.view.webContents.setAudioMuted(false)
+      return broadcast(state)
+    }
+    if (state.message && !state.ready) return broadcast(state)
+    updateMedia(state)
   })
   ipcMain.on("control", (event, command: Control, value?: number) => {
     if (event.sender !== screen || !active) return
     if (command === "back") return stop()
     const web = active.view.webContents
+    if (command === "external" && active.external) {
+      web.setAudioMuted(true)
+      web.send("command", "pause")
+      void shell.openExternal(active.external).catch(() => {
+        if (!web.isDestroyed()) web.setAudioMuted(false)
+      })
+      return
+    }
     if (command === "official") {
       web.send("command", "official")
       web.setAudioMuted(false)
@@ -231,17 +258,26 @@ export async function start() {
     } else web.send("command", command, value)
   })
   let loginRequest: AbortController | undefined
+  let officialLogin: (() => void) | undefined
   function cancelLogin() {
+    officialLogin = undefined
     loginRequest?.abort()
     loginRequest = undefined
   }
-  ipcMain.on("login", (event) => {
+  ipcMain.on("official-login", (event) => {
+    if (event.sender === screen && event.senderFrame === screen.mainFrame) officialLogin?.()
+  })
+  ipcMain.on("login", (event, platform: Platform) => {
     if (event.sender !== screen || event.senderFrame !== screen.mainFrame) return
     cancelLogin()
     loginRequest = new AbortController()
-    void login(session.fromPartition(partition), loginRequest.signal, (state) => {
-      if (!screen.isDestroyed()) screen.send("login-state", state)
-    })
+    const { signal } = loginRequest
+    const update = (state: LoginState) => {
+      if (!signal.aborted && !screen.isDestroyed()) screen.send("login-state", platform, state)
+    }
+    if (platform === "youku") {
+      void youkuLogin(win, signal, update, (show) => { if (!signal.aborted) officialLogin = show })
+    } else void login(session.fromPartition(partition), signal, update)
   })
   ipcMain.on("cancel-login", (event) => {
     if (event.sender === screen) cancelLogin()
@@ -275,6 +311,7 @@ export async function start() {
     if (event.sender === screen) app.quit()
   })
   win.on("close", stop)
+  win.on("close", cancelLogin)
   win.on("closed", () => {
     globalShortcut.unregisterAll()
     server.close()

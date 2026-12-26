@@ -37,8 +37,11 @@ export type CastPlaylist = Pick<TV, "id" | "name" | "episodes"> & {
   live?: boolean
 }
 export type Account = { name: string; avatar: string }
+export type Platform = "bilibili" | "youku"
 export type LoginState =
-  { status: "waiting"; url: string } | { status: "scanned" | "expired" | "error" | "success" }
+  | { status: "waiting"; url: string }
+  | { status: "waiting"; image: string }
+  | { status: "scanned" | "expired" | "error" | "success" | "cancelled" | "verification" }
 export type Progress = {
   id: string
   key: string
@@ -59,6 +62,8 @@ export type Parsed = Pick<TV, "name" | "cover" | "description" | "kind" | "episo
   warning?: string
 }
 export type MediaState = {
+  ad?: boolean
+  preview?: boolean
   position: number
   duration: number
   paused: boolean
@@ -69,7 +74,7 @@ export type MediaState = {
   message?: string
 }
 export type Playback = { id: string; key: string; start?: number; live?: boolean }
-export type Control = "toggle" | "seek" | "official" | "back"
+export type Control = "toggle" | "seek" | "official" | "external" | "back"
 
 export function castPlaylist(item: Cast, parsed?: Parsed): CastPlaylist {
   const { id, url, name } = item

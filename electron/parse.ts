@@ -1,9 +1,11 @@
 import { BrowserWindow } from "electron"
 import { setTimeout as delay } from "node:timers/promises"
-import { biliUrl, episodeKey, type Parsed, type Episode } from "../shared/model.ts"
+import { biliUrl, episodeKey, tvLink, type Parsed, type Episode } from "../shared/model.ts"
+import { parseYouku } from "./youku.ts"
 import { videoEpisodes, type VideoData } from "./video.ts"
 
 export const partition = "persist:bilibili"
+export const youkuPartition = "persist:youku"
 
 type Metadata = {
   videoData?: VideoData
@@ -114,22 +116,28 @@ function inspectPage(firstPass: boolean, retries: number, readVideo: typeof vide
 }
 
 export async function parse(input: string): Promise<Parsed> {
+  const { url, platform } = tvLink(input)
   // Virtual episode lists need a rendering surface to react to scrolling.
   const view = new BrowserWindow({
     show: false,
     width: 1920,
     height: 1080,
-    webPreferences: { partition, backgroundThrottling: false, offscreen: true },
+    webPreferences: {
+      partition: platform === "youku" ? youkuPartition : partition,
+      backgroundThrottling: false, offscreen: platform !== "youku",
+    },
   })
   const web = view.webContents
-  web.setFrameRate(15)
+  if (platform !== "youku") web.setFrameRate(15)
+  else view.setMenuBarVisibility(false)
   web.setAudioMuted(true)
   web.setWindowOpenHandler(() => ({ action: "deny" }))
   const limit = setTimeout(() => {
     if (!view.isDestroyed()) view.destroy()
   }, 90000)
   try {
-    await web.loadURL(biliUrl(input))
+    await web.loadURL(url)
+    if (platform === "youku") return await parseYouku(view)
     const episodes = new Map<string, Episode>()
     let page: ReturnType<typeof inspectPage>
     let count = 0

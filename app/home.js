@@ -22,7 +22,8 @@ function Clock() {
   return h("time", null, now && "周" + "日一二三四五六"[now.getDay()], "　", now?.toTimeString().slice(0, 5))
 }
 
-function LoginDialog({ close }) {
+const platforms = { bilibili: "哔哩哔哩", youku: "优酷" }
+function LoginDialog({ platform, close }) {
   const dialog = useRef(null)
   const retry = useRef(null)
   const [attempt, setAttempt] = useState(0)
@@ -32,9 +33,9 @@ function LoginDialog({ close }) {
     modal.showModal()
     return () => modal.close()
   }, [])
-  useEffect(() => window.desktop?.login(setState), [attempt])
+  useEffect(() => window.desktop?.login(platform, setState), [attempt, platform])
   useEffect(() => {
-    if (state?.status === "success") close()
+    if (state?.status === "success" || state?.status === "cancelled") close()
     else retry.current?.focus()
   }, [state, close])
   const failed = state?.status === "expired" || state?.status === "error"
@@ -53,12 +54,14 @@ function LoginDialog({ close }) {
       "div",
       null,
       h("button", { className: "dismiss", "aria-label": "关闭", onClick: close }, "×"),
-      h("h2", { id: "login-title" }, "哔哩哔哩扫码登录"),
+      h("h2", { id: "login-title" }, platforms[platform] + "扫码登录"),
       h(
         "div",
         { className: "qr" },
         state?.status === "waiting"
-          ? h(QRCodeSVG, { value: state.url, marginSize: 4, level: "M", title: "登录二维码" })
+          ? state.image
+            ? h("img", { src: state.image, alt: "优酷登录二维码", referrerPolicy: "no-referrer" })
+            : h(QRCodeSVG, { value: state.url, marginSize: 4, level: "M", title: "登录二维码" })
           : failed
             ? h(
                 "button",
@@ -71,7 +74,7 @@ function LoginDialog({ close }) {
                 },
                 "刷新二维码",
               )
-            : state
+            : state?.status === "scanned" || state?.status === "success"
               ? h("span", { className: "scanned" }, "✓")
               : h("span", { className: "qr-pending" }),
       ),
@@ -84,13 +87,18 @@ function LoginDialog({ close }) {
             ? "获取失败，请检查网络"
             : state?.status === "scanned"
               ? "已扫码，请在手机上确认"
-              : "使用哔哩哔哩客户端扫一扫",
+              : state?.status === "verification"
+                ? "请在优酷官方页面完成验证"
+                : "使用" + platforms[platform] + "客户端扫一扫",
       ),
+      platform === "youku" && state && !failed &&
+        h("button", { className: "official-login", onClick: () => window.desktop.officialLogin() },
+          "查看协议或在官方页面验证"),
     ),
   )
 }
 
-function Profile({ login, open }) {
+function Profile({ platform, login, open }) {
   const [account, setAccount] = useState()
   useEffect(() => {
     const desktop = window.desktop
@@ -99,43 +107,43 @@ function Profile({ login, open }) {
     function refresh() {
       const request = ++current
       desktop
-        ?.account()
+        ?.account(platform)
         .then((value) => {
           if (request !== current) return
-          if (value && document.activeElement?.matches(".login")) focusFirst()
+          if (value && document.activeElement?.dataset.key === platform) focusFirst()
           setAccount(value)
         })
         .catch(() => {
-          if (request === current) setAccount(undefined)
+          // Keep the previous avatar on temporary network errors.
         })
     }
     refresh()
     window.addEventListener("focus", refresh)
-    const timer = setInterval(refresh, 60000)
+    const timer = setInterval(refresh, platform === "youku" ? 600000 : 60000)
     return () => {
       current++
       clearInterval(timer)
       window.removeEventListener("focus", refresh)
     }
-  }, [login])
+  }, [login, platform])
   if (account)
     return h("img", {
       className: "avatar",
       src: account.avatar,
       referrerPolicy: "no-referrer",
-      alt: account.name,
-      title: account.name,
+      alt: platforms[platform] + " · " + account.name,
+      title: platforms[platform] + " · " + account.name,
     })
   return h(
     "button",
     {
       className: "login",
-      "data-key": "login",
+      "data-key": platform,
       "aria-haspopup": "dialog",
       onClick: open,
-      "aria-label": "登录哔哩哔哩",
+      "aria-label": "登录" + platforms[platform],
     },
-    h("span", null, "bilibili"),
+    h("span", null, platform === "youku" ? "优酷" : "bilibili"),
     "去登录",
   )
 }
@@ -357,10 +365,10 @@ export default function Home({ catalog }) {
         "aside",
         null,
         h(Clock, null),
-        h(Profile, {
-          login,
-          open: () => (window.desktop ? setLogin(true) : notify("请在大屏上登录")),
-        }),
+        Object.keys(platforms).map((platform) => h(Profile, {
+          key: platform, platform, login: login === platform,
+          open: () => (window.desktop ? setLogin(platform) : notify("请在大屏上登录")),
+        })),
       ),
     ),
     h(
@@ -413,6 +421,6 @@ export default function Home({ catalog }) {
               ),
     ),
     message && h("p", { className: "toast" }, message),
-    login && h(LoginDialog, { close: () => setLogin(false) }),
+    login && h(LoginDialog, { platform: login, close: () => setLogin(false) }),
   )
 }

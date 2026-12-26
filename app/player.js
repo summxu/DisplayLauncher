@@ -24,6 +24,7 @@ export default function Player({ show, play, close }) {
   const [slow, setSlow] = useState(false)
   const hide = useRef(undefined)
   const episode = show.episodes[index]
+  const youku = !live && new URL(episode.url).hostname.endsWith(".youku.com")
   const desktop = window.desktop
   const single = show.episodes.length === 1
   function reveal() {
@@ -41,7 +42,7 @@ export default function Player({ show, play, close }) {
     const detach = desktop.listen((status) => {
       if (!opened) return
       if (status.message) setError(status.message)
-      if (status.ready) {
+      if (status.ready || status.ad) {
         clearTimeout(slowTimer)
         setError("")
       }
@@ -87,7 +88,7 @@ export default function Player({ show, play, close }) {
         const button = document.activeElement
         focusItem(key === "ArrowLeft" ? button?.previousElementSibling : button?.nextElementSibling)
       } else return false
-    } else if (error || (slow && !state.ready)) return false
+    } else if (error || (slow && !state.ready && !state.ad)) return false
     else if (!state.ready) return true
     else if (key === " " || key === "Enter") desktop?.control("toggle")
     else if (!live && (key === "ArrowLeft" || key === "ArrowRight"))
@@ -98,7 +99,7 @@ export default function Player({ show, play, close }) {
   return h(
     "main",
     {
-      className: "screen player" + (state.ready ? "" : " loading"),
+      className: "screen player" + (state.ready || state.ad ? "" : " loading"),
       onMouseMove: reveal,
       onClick: (e) => {
         if (e.target !== e.currentTarget) return
@@ -106,15 +107,15 @@ export default function Player({ show, play, close }) {
         else if (state.ready) desktop?.control("toggle")
       },
     },
-    !state.ready &&
+    !state.ready && !state.ad &&
       h(
         "div",
         { className: "loading-message" },
-        error
+        error || slow
           ? h(
               Fragment,
               null,
-              h("p", { role: "alert" }, error),
+              h("p", { role: "alert" }, error || "加载时间较长，可在官方页面检查播放状态"),
               h(
                 "div",
                 { className: "actions" },
@@ -124,6 +125,8 @@ export default function Player({ show, play, close }) {
                     { "data-first": !menu || undefined, onClick: () => desktop.control("official") },
                     "官方页面",
                   ),
+                desktop && youku &&
+                  h("button", { onClick: () => desktop.control("external") }, "用系统浏览器打开"),
               ),
             )
           : h(Fragment, null, h(Dancer, null)),
